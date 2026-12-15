@@ -6,7 +6,7 @@ import { FX, fxDefaults, gblur } from './fx.js';
 import { renderText, renderShape, textBox, fontCss, pathToCanvasPath, shapePath } from './render.js';
 import { exportImage, download, saveProject, fileToCanvas, kvGet, kvSet, maskToAlpha } from './io.js';
 import { showReport, action as logAction } from './report.js';
-import { contentAwareFill, subjectMask, upscale, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken } from './ai.js';
+import { contentAwareFill, subjectMask, upscale, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken, imgSource } from './ai.js';
 
 let A; const $ = s => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -708,7 +708,7 @@ function canvasSizeDialog(prefill) {
   const d = A.doc;
   dialog(prefill ? 'Расширить изображение' : 'Размер холста', `<div class="drow"><label>Ширина</label><input type="number" class="w" value="${prefill ? Math.round(d.w * 1.4) : d.w}"></div><div class="drow"><label>Высота</label><input type="number" class="h" value="${prefill ? Math.round(d.h * 1.2) : d.h}"></div>
     <div class="drow"><label>Расположение</label><select class="a"><option value="c">По центру</option><option value="tl">Слева сверху</option><option value="t">Сверху</option><option value="tr">Справа сверху</option><option value="l">Слева</option><option value="r">Справа</option><option value="bl">Слева снизу</option><option value="b">Снизу</option><option value="br">Справа снизу</option></select></div>
-    <div class="drow"><label>Новая область</label><select class="f"><option value="${prefill ? 'ca' : 'transparent'}">${prefill ? 'Достроить с учётом содержимого (ИИ)' : 'Прозрачная'}</option><option value="transparent">Прозрачная</option><option value="bg">Фоновый цвет</option><option value="white">Белая</option><option value="gen">Генеративное расширение (Hugging Face)</option></select></div><div class="drow"><label>Подсказка (для генерации)</label><input type="text" class="pr" placeholder="например: продолжение пейзажа"></div>`, async dd => {
+    <div class="drow"><label>Новая область</label><select class="f"><option value="${prefill ? 'ca' : 'transparent'}">${prefill ? 'Достроить с учётом содержимого (ИИ)' : 'Прозрачная'}</option><option value="transparent">Прозрачная</option><option value="bg">Фоновый цвет</option><option value="white">Белая</option><option value="gen">Генеративное расширение (ИИ)</option></select></div><div class="drow"><label>Подсказка (для генерации)</label><input type="text" class="pr" placeholder="например: продолжение пейзажа"></div>`, async dd => {
     const W = +dd.querySelector('.w').value | 0, Hh = +dd.querySelector('.h').value | 0, a = dd.querySelector('.a').value, f = dd.querySelector('.f').value, before = A.snapshot();
     const ox = a.includes('l') ? 0 : a.includes('r') ? W - d.w : (W - d.w) / 2 | 0, oy = a.includes('t') ? 0 : a.includes('b') ? Hh - d.h : (Hh - d.h) / 2 | 0;
     const mv = cv => { const n = mkCanvas(W, Hh); ctx2d(n).drawImage(cv, ox, oy); return n; };
@@ -775,11 +775,14 @@ function aiErr(e) {
   A.toast('ИИ: ' + e.message, 6000);
 }
 function aiSettings(reason) {
-  dialog('Настройки ИИ (Hugging Face)', `${reason ? '<p style="color:var(--accent2)">Для генерации изображений нужен бесплатный ключ Hugging Face.</p>' : ''}
-    <p class="muted">Получите ключ: huggingface.co → Settings → Access Tokens → New token (тип «Read» или «Fine-grained» с доступом Inference). Ключ хранится только на этом устройстве.</p>
-    <div class="drow"><label>Ключ (hf_…)</label><input type="text" class="t" value="${A.esc(hfToken())}" placeholder="hf_xxxxxxxx"></div>
-    <div class="drow"><label>Модель генерации</label><input type="text" class="m" value="${A.esc(localStorage.getItem('ps9_hf_model') || 'black-forest-labs/FLUX.1-schnell')}"></div>
-    <p class="muted">Удаление фона, выделение объектов, удаление объектов, улучшение, увеличение и реставрация работают на устройстве без ключа (для удаления фона один раз скачивается модель ~45 МБ).</p>`, d => { localStorage.setItem('ps9_hf_token', d.querySelector('.t').value.trim()); localStorage.setItem('ps9_hf_model', d.querySelector('.m').value.trim()); A.toast('Сохранено'); });
+  const src = imgSource();
+  dialog('Настройки ИИ', `<div class="drow"><label>Генератор картинок</label><select class="g"><option value="auto">Авто (что доступно, иначе бесплатный)</option><option value="free">Бесплатный (без ключа)</option><option value="openai">ChatGPT (OpenAI, платно)</option><option value="hf">Hugging Face</option></select></div>
+    <p class="muted">Авто: сначала Hugging Face (если есть ключ), потом ChatGPT (ключ OpenAI из настроек Помощника ИИ), если не вышло — бесплатный генератор Pollinations: без ключа, но медленнее, примерно одна картинка в 15 секунд.</p>
+    <div class="drow"><label>Модель ChatGPT для картинок</label><input type="text" class="om" value="${A.esc(localStorage.getItem('ps9_img_oamodel') || 'gpt-image-2.5-flare')}"></div>
+    <div class="drow"><label>Ключ Hugging Face (hf_…)</label><input type="password" class="t" value="${A.esc(hfToken())}" placeholder="необязательно"></div>
+    <div class="drow"><label>Модель Hugging Face</label><input type="text" class="m" value="${A.esc(localStorage.getItem('ps9_hf_model') || 'black-forest-labs/FLUX.1-schnell')}"></div>
+    <p class="muted">Ключи хранятся только на этом устройстве. Удаление фона, выделение и удаление объектов, улучшение и реставрация работают без ключа.</p>`, d => { localStorage.setItem('ps9_img_src', d.querySelector('.g').value); localStorage.setItem('ps9_img_oamodel', d.querySelector('.om').value.trim()); localStorage.setItem('ps9_hf_token', d.querySelector('.t').value.trim()); localStorage.setItem('ps9_hf_model', d.querySelector('.m').value.trim()); A.toast('Сохранено'); });
+  const g = document.querySelector('#modal select.g'); if (g) g.value = src;
 }
 async function aiRun(name, fn) { try { A.busy(name + '…'); await new Promise(r => setTimeout(r, 30)); await fn(); } catch (e) { console.error(e); aiErr(e); } finally { A.busy(null); } }
 function pixelOp(name, f) { const T = targetLayer(); if (!T) return; const before = A.snapshot(); aiRun(name, async () => { const o = cloneCanvas(T.get()); T.set(withSel(o, await f(o))); A.commit(name, before); }); }
@@ -1190,11 +1193,22 @@ export const AX = {
     A.busy('Удаление объекта…'); try { await contentAwareFill(T.get(), m, f => A.busy('Удаление объекта… ' + Math.round(f * 100) + '%')); } finally { A.busy(null); }
     T.L.touch(); d.sel = null; selChanged(d); A.commit('Помощник: удаление объекта', before); return 'Объект удалён, область заполнена окружением';
   },
+  async generateImage({ prompt, fit }) {
+    if (!prompt) throw new Error('Нужно описание (prompt)');
+    const d0 = A.doc, W = d0 ? d0.w : 1920, H = d0 ? d0.h : 1080;
+    A.busy('Генерация картинки…');
+    let c; try { c = await hfTextToImage(prompt, W, H, n => A.busy('Генерация картинки (' + n + ')…')); } finally { A.busy(null); }
+    if (!A.doc) { const nd = new Doc(c.width, c.height, prompt.slice(0, 24)); ctx2d(nd.addLayer('ИИ: ' + prompt.slice(0, 20)).canvas).drawImage(c, 0, 0); A.addDoc(nd); return 'Создан новый документ ' + c.width + '×' + c.height + ' с картинкой'; }
+    const d = A.doc, before = A.snapshot(), L = d.addLayer('ИИ: ' + prompt.slice(0, 20));
+    const k = fit === 'contain' ? Math.min(d.w / c.width, d.h / c.height) : Math.max(d.w / c.width, d.h / c.height), x = ctx2d(L.canvas);
+    x.imageSmoothingQuality = 'high'; x.drawImage(c, (d.w - c.width * k) / 2, (d.h - c.height * k) / 2, c.width * k, c.height * k);
+    L.touch(); A.commit('Помощник: генерация картинки', before); A.layersChanged();
+    return 'Картинка ' + c.width + '×' + c.height + ' добавлена новым слоем (layer_id ' + L.id + ')' + (c.width < d.w ? '; холст больше картинки, она растянута' : '');
+  },
   async generativeFill({ prompt }) {
     const d = axDoc(); if (!d.sel) throw new Error('Сначала выделите область (select)');
     const T = axTarget(), before = A.snapshot();
     if (!prompt) { A.busy('Заливка с учётом содержимого…'); try { await contentAwareFill(T.get(), d.sel); } finally { A.busy(null); } T.L.touch(); A.commit('Помощник: заливка с учётом содержимого', before); return 'Область заполнена окружением'; }
-    if (!hfToken()) throw new Error('Для генерации нужен ключ Hugging Face: пусть пользователь откроет ИИ → Настройки ИИ…');
     A.busy('Генерация…');
     try {
       const b = selBounds(d), L = d.addLayer('ИИ: ' + prompt.slice(0, 20)); L.parent = T.L.parent;
@@ -1213,7 +1227,7 @@ export const AX = {
         const idx = d.layers.indexOf(T.L), B = d.addLayer('Новый фон', 'raster', idx); B.parent = T.L.parent; const bx = ctx2d(B.canvas);
         if (action === 'color') { bx.fillStyle = color; bx.fillRect(0, 0, d.w, d.h); }
         else if (action === 'blur') { const f = mkCanvas(d.w, d.h), fx = ctx2d(f); fx.filter = 'blur(18px)'; fx.drawImage(T.L.canvas, 0, 0); bx.drawImage(f, 0, 0); }
-        else if (action === 'generate') { if (!hfToken()) throw new Error('Для генерации фона нужен ключ Hugging Face (ИИ → Настройки ИИ…)'); A.busy('Генерация фона…'); const g = await hfTextToImage(prompt || 'beautiful studio background', d.w, d.h); const k = Math.max(d.w / g.width, d.h / g.height); bx.drawImage(g, (d.w - g.width * k) / 2, (d.h - g.height * k) / 2, g.width * k, g.height * k); }
+        else if (action === 'generate') { A.busy('Генерация фона…'); const g = await hfTextToImage(prompt || 'beautiful studio background', d.w, d.h); const k = Math.max(d.w / g.width, d.h / g.height); bx.drawImage(g, (d.w - g.width * k) / 2, (d.h - g.height * k) / 2, g.width * k, g.height * k); }
         else throw new Error('Неизвестное действие с фоном: ' + action);
         d.active = T.L.id;
       }

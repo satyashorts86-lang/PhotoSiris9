@@ -129,20 +129,74 @@ export async function subjectMask(src, progress) {
   return full;
 }
 
-// --- Hugging Face cloud generation (needs user's token) ---
+// --- Image generation: Hugging Face / ChatGPT (OpenAI) / free Pollinations, with automatic fallback ---
 export function hfToken() { return localStorage.getItem('ps9_hf_token') || ''; }
-export async function hfTextToImage(prompt, w, h, model) {
-  const tok = hfToken(); if (!tok) throw new Error('NO_TOKEN');
-  model = model || localStorage.getItem('ps9_hf_model') || 'black-forest-labs/FLUX.1-schnell';
+export function imgSource() { return localStorage.getItem('ps9_img_src') || 'auto'; }
+export function gptKey() { return localStorage.getItem('ps9_as_gptKey') || ''; }
+const isNative = () => { const C = window.Capacitor; return !!(C && C.isNativePlatform && C.isNativePlatform()); };
+async function b64ToCanvas(b64, type) {
+  const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return blobToCanvas(new Blob([u], { type: type || 'image/png' }));
+}
+async function blobToCanvas(blob) { const bmp = await createImageBitmap(blob); const c = mkCanvas(bmp.width, bmp.height); ctx2d(c).drawImage(bmp, 0, 0); return c; }
+async function hfImage(prompt, w, h) {
+  const tok = hfToken(); if (!tok) throw new Error('нет ключа hf_');
+  const model = localStorage.getItem('ps9_hf_model') || 'black-forest-labs/FLUX.1-schnell';
   const W = Math.min(1024, Math.round(w / 16) * 16 || 1024), Hh = Math.min(1024, Math.round(h / 16) * 16 || 1024);
   const r = await fetch('https://router.huggingface.co/hf-inference/models/' + model, {
     method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', Accept: 'image/png' },
     body: JSON.stringify({ inputs: prompt, parameters: { width: W, height: Hh } }),
   });
-  if (!r.ok) { let t = ''; try { t = await r.text(); } catch (e) { } throw new Error('Hugging Face: ' + r.status + ' ' + t.slice(0, 200)); }
-  const blob = await r.blob(); const bmp = await createImageBitmap(blob);
-  const c = mkCanvas(bmp.width, bmp.height); ctx2d(c).drawImage(bmp, 0, 0); return c;
+  if (!r.ok) { let t = ''; try { t = await r.text(); } catch (e) { } throw new Error(r.status === 402 ? 'закончились кредиты (402)' : r.status + ' ' + t.slice(0, 150)); }
+  return blobToCanvas(await r.blob());
 }
+async function openaiImage(prompt, w, h) {
+  const key = gptKey(); if (!key) throw new Error('нет ключа OpenAI (Помощник ИИ → настройки → ChatGPT)');
+  const size = w > h * 1.2 ? '1536x1024' : h > w * 1.2 ? '1024x1536' : '1024x1024';
+  const url = 'https://api.openai.com/v1/images/generations', headers = { 'content-type': 'application/json', Authorization: 'Bearer ' + key };
+  const models = [localStorage.getItem('ps9_img_oamodel') || 'gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-1'].filter((m, i, a) => a.indexOf(m) === i);
+  let last = '';
+  for (const model of models) {
+    const body = { model, prompt, size, n: 1 };
+    let status, j;
+    if (isNative()) { const { CapacitorHttp } = await import('@capacitor/core'); const r = await CapacitorHttp.post({ url, headers, data: body, connectTimeout: 30000, readTimeout: 240000 }); status = r.status; j = r.data; if (typeof j === 'string') { try { j = JSON.parse(j); } catch { j = { error: { message: j } }; } } }
+    else if (window.ps9desktop && window.ps9desktop.httpPost) { const r = await window.ps9desktop.httpPost(url, headers, JSON.stringify(body)); status = r.status; try { j = JSON.parse(r.text); } catch { j = { error: { message: r.text } }; } }
+    else { const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) }); status = r.status; j = await r.json().catch(() => ({})); }
+    const b64 = j && j.data && j.data[0] && j.data[0].b64_json;
+    if (status >= 200 && status < 300 && b64) return b64ToCanvas(b64);
+    last = status + ' ' + ((j && j.error && j.error.message) || '').slice(0, 150);
+    if (!(status === 404 || (status === 400 && /model/i.test(last)))) break; // try an older model only if this one is unknown
+  }
+  throw new Error(last);
+}
+async function freeImage(prompt, w, h) {
+  const k = Math.min(1, 1024 / Math.max(w, h)), W = Math.max(256, Math.round(w * k)), H = Math.max(256, Math.round(h * k));
+  const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=' + W + '&height=' + H + '&nologo=true&model=flux&seed=' + Math.floor(Math.random() * 1e9);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let status, canvas = null;
+    if (isNative()) {
+      const { CapacitorHttp } = await import('@capacitor/core');
+      const r = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 30000, readTimeout: 180000 });
+      status = r.status; if (status === 200 && typeof r.data === 'string') canvas = await b64ToCanvas(r.data, 'image/jpeg');
+    } else { const r = await fetch(url); status = r.status; if (r.ok) canvas = await blobToCanvas(await r.blob()); }
+    if (canvas) return canvas;
+    if (status !== 429 && status < 500) throw new Error('ошибка ' + status);
+    await new Promise(r => setTimeout(r, 16000)); // free tier: about one picture per 15 s
+  }
+  throw new Error('сервис перегружен, попробуйте позже');
+}
+const GEN = { hf: ['Hugging Face', hfImage], openai: ['ChatGPT', openaiImage], free: ['Бесплатный', freeImage] };
+export async function textToImage(prompt, w, h, onStage) {
+  const src = imgSource();
+  const order = src !== 'auto' ? [src] : [...(hfToken() ? ['hf'] : []), ...(gptKey() ? ['openai'] : []), 'free'];
+  const errs = [];
+  for (const id of order) {
+    const [name, fn] = GEN[id];
+    try { if (onStage) onStage(name); return await fn(prompt, w, h); } catch (e) { console.warn('generator ' + id, e); errs.push(name + ': ' + e.message); }
+  }
+  throw new Error('Не удалось сгенерировать. ' + errs.join(' · '));
+}
+export const hfTextToImage = textToImage;
 // generative fill: generate for the selection box, colour-match to surroundings and blend through feathered selection
 export async function generativeFill(layerCv, selCv, box, prompt) {
   const gen = await hfTextToImage(prompt + ', photorealistic, seamless, matching lighting', Math.max(256, box.w), Math.max(256, box.h));

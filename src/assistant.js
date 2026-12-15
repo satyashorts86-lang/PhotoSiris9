@@ -58,8 +58,9 @@ function tools() {
     { name: 'retouch', description: 'ИИ-ретушь на устройстве: skin — сгладить кожу (amount 0–100), restore — восстановить старое фото (amount = шумоподавление), enhance — автоулучшение.',
       input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['skin', 'restore', 'enhance'] }, amount: { type: 'number' }, layer_id: { type: 'integer' } }, required: ['kind'] } },
     { name: 'remove_object', description: 'Удалить выделенный объект и заполнить место окружением (сначала выдели объект через select).', input_schema: { type: 'object', properties: {} } },
-    { name: 'generative_fill', description: 'Нарисовать в выделенной области новое содержимое по описанию (prompt лучше на английском). Без prompt — заполнить окружением. Нужен ключ Hugging Face.', input_schema: { type: 'object', properties: { prompt: { type: 'string' } } } },
-    { name: 'background', description: 'Работа с фоном за главным объектом: remove — убрать фон (прозрачный), color — заменить цветом, blur — размытый фон, generate — сгенерировать фон по prompt (нужен ключ Hugging Face).',
+    { name: 'generative_fill', description: 'Нарисовать в выделенной области новое содержимое по описанию (prompt лучше на английском). Без prompt — заполнить окружением. Генерация работает и без ключа (бесплатный генератор), с ключами — лучше.', input_schema: { type: 'object', properties: { prompt: { type: 'string' } } } },
+    { name: 'generate_image', description: 'Сгенерировать новую картинку по описанию (prompt на английском, подробно: что, стиль, свет, ракурс). fit=cover — растянуть на весь холст новым слоем (для фона, сцены), fit=contain — вписать новым слоем. Если документа нет — создаётся новый. Работает без ключа (бесплатный генератор), с ключом ChatGPT/Hugging Face — лучше.', input_schema: { type: 'object', properties: { prompt: { type: 'string' }, fit: { type: 'string', enum: ['cover', 'contain'] } }, required: ['prompt'] } },
+    { name: 'background', description: 'Работа с фоном за главным объектом: remove — убрать фон (прозрачный), color — заменить цветом, blur — размытый фон, generate — сгенерировать фон по prompt (работает без ключа).',
       input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['remove', 'color', 'blur', 'generate'] }, color: { type: 'string' }, prompt: { type: 'string' } }, required: ['action'] } },
     { name: 'add_text', description: 'Добавить текстовый слой. x,y — центр текста в процентах.',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, x: P, y: P, size: { type: 'number', description: 'кегль в пикселях' }, color: { type: 'string' }, font: { type: 'string', description: 'Inter, Arial, Georgia, Impact, Montserrat, Lobster, Times New Roman и др.' }, bold: { type: 'boolean' }, italic: { type: 'boolean' }, align: { type: 'string', enum: ['left', 'center', 'right'] }, stroke_color: { type: 'string' }, stroke_width: { type: 'number' } }, required: ['text'] } },
@@ -128,6 +129,7 @@ async function exec(name, a) {
     case 'retouch': return { text: await AX.retouch(a) };
     case 'remove_object': return { text: await AX.removeObject(a) };
     case 'generative_fill': return { text: await AX.generativeFill(a) };
+    case 'generate_image': return { text: await AX.generateImage(a) };
     case 'background': return { text: await AX.background(a) };
     case 'add_text': return { text: await AX.addText(a) };
     case 'edit_text': return { text: await AX.editText(a) };
@@ -139,7 +141,7 @@ async function exec(name, a) {
   }
   throw new Error('Неизвестный инструмент ' + name);
 }
-const STEP_RU = { video_state: 'Смотрю таймлайн', video_edit: 'Монтаж', video_add_text: 'Текст на видео', video_format: 'Формат кадра', video_seek: 'Перемотка', video_add_photo: 'Фото в видео', video_export: 'Экспорт видео', look: 'Смотрю на результат', get_state: 'Проверяю слои', new_document: 'Новый документ', select: 'Выделение', adjust: 'Коррекция', filter: 'Фильтр', retouch: 'Ретушь', remove_object: 'Удаление объекта', generative_fill: 'Генеративная заливка', background: 'Фон', add_text: 'Текст', edit_text: 'Правка текста', layer: 'Слой', crop: 'Кадрирование', resize: 'Размер', fill: 'Заливка', command: 'Команда' };
+const STEP_RU = { generate_image: 'Рисую картинку', video_state: 'Смотрю таймлайн', video_edit: 'Монтаж', video_add_text: 'Текст на видео', video_format: 'Формат кадра', video_seek: 'Перемотка', video_add_photo: 'Фото в видео', video_export: 'Экспорт видео', look: 'Смотрю на результат', get_state: 'Проверяю слои', new_document: 'Новый документ', select: 'Выделение', adjust: 'Коррекция', filter: 'Фильтр', retouch: 'Ретушь', remove_object: 'Удаление объекта', generative_fill: 'Генеративная заливка', background: 'Фон', add_text: 'Текст', edit_text: 'Правка текста', layer: 'Слой', crop: 'Кадрирование', resize: 'Размер', fill: 'Заливка', command: 'Команда' };
 function stepLabel(name, a) {
   a = a || {}; let x = STEP_RU[name] || name;
   if (name === 'adjust' && AX.ADJ[a.kind]) x += ': ' + AX.ADJ[a.kind].ru; else if (name === 'filter' && AX.FX[a.kind]) x += ': ' + AX.FX[a.kind].ru;
