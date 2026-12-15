@@ -7,7 +7,8 @@ const $ = s => document.querySelector(s);
 const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LS = (k, v) => v === undefined ? (localStorage.getItem('ps9_as_' + k) || '') : localStorage.setItem('ps9_as_' + k, v);
-const DEF = { provider: 'anthropic', model: 'claude-sonnet-5-5', oaBase: 'https://router.huggingface.co/v1', oaModel: 'Qwen/Qwen2.5-VL-72B-Instruct' };
+const DEF = { provider: 'anthropic', model: 'claude-sonnet-5-5', oaBase: 'https://router.huggingface.co/v1', oaModel: 'Qwen/Qwen2.5-VL-72B-Instruct', kimiModel: 'kimi-k3.1-pro' };
+const KIMI_BASE = 'https://api.moonshot.ai/v1';
 const cfg = k => LS(k) || DEF[k] || '';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
@@ -110,24 +111,42 @@ function stepLabel(name, a) {
 async function callModel() {
   trimHistory();
   abort = new AbortController();
-  if (cfg('provider') === 'openai') return callOpenAI();
+  if (cfg('provider') === 'openai') return callOpenAI(cfg('oaBase'), cfg('oaKey') || localStorage.getItem('ps9_hf_token') || '', cfg('oaModel'));
+  if (cfg('provider') === 'kimi') return callOpenAI(KIMI_BASE, cfg('kimiKey'), cfg('kimiModel'), true);
   const key = cfg('key'); if (!key) throw new Error('NO_KEY');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', signal: abort.signal,
     headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model: cfg('model'), max_tokens: 2048, system: system(), tools: tools(), messages }),
+    body: JSON.stringify({ model: cfg('model'), max_tokens: 2048, system: system(), tools: tools(), messages: messages.map(m => m.role === 'assistant' ? { ...m, content: m.content.filter(b => b.type !== 'reasoning').length ? m.content.filter(b => b.type !== 'reasoning') : [{ type: 'text', text: '…' }] } : m) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(apiErr(r.status, j.error && j.error.message));
   return { content: j.content || [], stop: j.stop_reason };
 }
-async function callOpenAI() {
-  const key = cfg('oaKey') || localStorage.getItem('ps9_hf_token') || ''; if (!key) throw new Error('NO_KEY');
+// POST JSON. On Android and in the Windows app the request goes through native code, so services without browser CORS (Kimi) work too.
+async function postJSON(url, headers, body) {
+  const C = window.Capacitor;
+  if (C && C.isNativePlatform && C.isNativePlatform()) {
+    const { CapacitorHttp } = await import('@capacitor/core');
+    const r = await CapacitorHttp.post({ url, headers: { 'content-type': 'application/json', ...headers }, data: body, connectTimeout: 30000, readTimeout: 180000 });
+    let j = r.data; if (typeof j === 'string') { try { j = JSON.parse(j); } catch { j = { message: j }; } }
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, j: j || {} };
+  }
+  if (window.ps9desktop && window.ps9desktop.httpPost) {
+    const r = await window.ps9desktop.httpPost(url, { 'content-type': 'application/json', ...headers }, JSON.stringify(body));
+    let j = {}; try { j = JSON.parse(r.text); } catch { j = { message: r.text }; }
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, j };
+  }
+  const r = await fetch(url, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) };
+}
+async function callOpenAI(base, key, model, native = false) {
+  if (!key) throw new Error('NO_KEY');
   const msgs = [{ role: 'system', content: system() }];
   for (const m of messages) {
     if (m.role === 'assistant') {
-      const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('\n'), calls = m.content.filter(b => b.type === 'tool_use');
-      msgs.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input || {}) } })) } : {}) });
+      const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('\n'), calls = m.content.filter(b => b.type === 'tool_use'), rs = m.content.find(b => b.type === 'reasoning');
+      msgs.push({ role: 'assistant', content: text || (calls.length ? '' : null), ...(rs ? { reasoning_content: rs.text } : {}), ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input || {}) } })) } : {}) });
     } else {
       const parts = [], imgs = [];
       for (const b of m.content) {
@@ -139,13 +158,13 @@ async function callOpenAI() {
       if (parts.length) msgs.push({ role: 'user', content: parts });
     }
   }
-  const r = await fetch(cfg('oaBase').replace(/\/+$/, '') + '/chat/completions', {
-    method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-    body: JSON.stringify({ model: cfg('oaModel'), max_tokens: 2048, messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) }),
-  });
-  const j = await r.json().catch(() => ({}));
+  const body = { model, max_tokens: 4096, messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
+  const url = base.replace(/\/+$/, '') + '/chat/completions', hdr = { authorization: 'Bearer ' + key };
+  const r = native ? await postJSON(url, hdr, body) : await (async () => { const x = await fetch(url, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', ...hdr }, body: JSON.stringify(body) }); return { ok: x.ok, status: x.status, j: await x.json().catch(() => ({})) }; })();
+  const j = r.j;
   if (!r.ok) throw new Error(apiErr(r.status, (j.error && (j.error.message || j.error)) || j.message));
   const msg = (j.choices && j.choices[0] && j.choices[0].message) || {}, content = [];
+  if (msg.reasoning_content) content.push({ type: 'reasoning', text: msg.reasoning_content });
   if (msg.content) content.push({ type: 'text', text: msg.content });
   for (const c of msg.tool_calls || []) { let input = {}; try { input = JSON.parse(c.function.arguments || '{}'); } catch { } content.push({ type: 'tool_use', id: c.id || ('t' + Math.random().toString(36).slice(2)), name: c.function.name, input }); }
   return { content };
@@ -173,7 +192,7 @@ function trimHistory() {
 // ---------------- conversation ----------------
 async function send(text) {
   text = text.trim(); if (!text || busy) return;
-  if (cfg('provider') !== 'openai' && !cfg('key')) { settings(true); return; }
+  if ((cfg('provider') === 'anthropic' && !cfg('key')) || (cfg('provider') === 'kimi' && !cfg('kimiKey'))) { settings(true); return; }
   busy = true; stopReq = false; setBusy(true); input.value = ''; autoGrow();
   addMsg('user', esc(text));
   const turn = addMsg('bot', '<div class="steps"></div><div class="txt"><span class="dots"><i></i><i></i><i></i></span></div>');
@@ -242,11 +261,16 @@ function settings(reason) {
   const m = $('#modal'); m.innerHTML = '';
   const d = h(`<div class="dlg"><div class="dh">Настройки помощника ИИ</div><div class="db">
     ${reason ? '<p style="color:var(--accent2)">Чтобы помощник работал, нужен ключ API модели ИИ.</p>' : ''}
-    <div class="drow"><label>Модель ИИ</label><select class="pv"><option value="anthropic">Claude (Anthropic) — рекомендуется</option><option value="openai">OpenAI-совместимый сервис (Hugging Face и др.)</option></select></div>
+    <div class="drow"><label>Модель ИИ</label><select class="pv"><option value="anthropic">Claude (Anthropic) — рекомендуется</option><option value="kimi">Kimi (Moonshot AI)</option><option value="openai">OpenAI-совместимый сервис (Hugging Face и др.)</option></select></div>
     <div class="g-a">
-      <p class="muted">Ключ: console.anthropic.com → API Keys → Create Key. Оплата по использованию; одна правка обычно стоит меньше цента.</p>
+      <p class="muted">Ключ: platform.claude.com → Settings → API keys → Create key. Оплата по использованию; одна правка обычно стоит меньше цента.</p>
       <div class="drow"><label>Ключ (sk-ant-…)</label><input type="password" class="k" placeholder="sk-ant-..."></div>
       <div class="drow"><label>Модель</label><input type="text" class="m"></div>
+    </div>
+    <div class="g-k">
+      <p class="muted">Ключ: platform.kimi.ai → Console → API Keys → Create. Нужен пополненный баланс. Kimi видит фото и умеет вызывать инструменты PS9.</p>
+      <div class="drow"><label>Ключ Kimi (sk-…)</label><input type="password" class="kk" placeholder="sk-..."></div>
+      <div class="drow"><label>Модель</label><input type="text" class="km"></div>
     </div>
     <div class="g-o">
       <p class="muted">Подойдёт любой сервис с OpenAI Chat Completions и вызовом функций (tools). По умолчанию — Hugging Face с вашим ключом hf_ из «Настроек ИИ». Работает хуже, чем Claude, модель должна поддерживать изображения и tools.</p>
@@ -257,11 +281,11 @@ function settings(reason) {
     <p class="muted">Ключи хранятся только на этом устройстве и отправляются только выбранному сервису ИИ.</p>
   </div><div class="df"><button class="btn cancel">Отмена</button><button class="btn pri ok">Сохранить</button></div></div>`);
   const q = s => d.querySelector(s), pv = q('.pv');
-  pv.value = cfg('provider'); q('.k').value = LS('key'); q('.m').value = cfg('model'); q('.ob').value = cfg('oaBase'); q('.ok2').value = LS('oaKey'); q('.om').value = cfg('oaModel');
-  const sw = () => { q('.g-a').style.display = pv.value === 'anthropic' ? '' : 'none'; q('.g-o').style.display = pv.value === 'openai' ? '' : 'none'; }; pv.onchange = sw; sw();
+  pv.value = cfg('provider'); q('.k').value = LS('key'); q('.m').value = cfg('model'); q('.ob').value = cfg('oaBase'); q('.ok2').value = LS('oaKey'); q('.om').value = cfg('oaModel'); q('.kk').value = LS('kimiKey'); q('.km').value = cfg('kimiModel');
+  const sw = () => { q('.g-a').style.display = pv.value === 'anthropic' ? '' : 'none'; q('.g-o').style.display = pv.value === 'openai' ? '' : 'none'; q('.g-k').style.display = pv.value === 'kimi' ? '' : 'none'; }; pv.onchange = sw; sw();
   const close = () => { m.classList.remove('on'); m.innerHTML = ''; };
   q('.cancel').onclick = close;
-  q('.ok').onclick = () => { LS('provider', pv.value); LS('key', q('.k').value.trim()); LS('model', q('.m').value.trim() || DEF.model); LS('oaBase', q('.ob').value.trim() || DEF.oaBase); LS('oaKey', q('.ok2').value.trim()); LS('oaModel', q('.om').value.trim() || DEF.oaModel); close(); A.toast('Настройки помощника сохранены'); };
+  q('.ok').onclick = () => { LS('provider', pv.value); LS('key', q('.k').value.trim()); LS('model', q('.m').value.trim() || DEF.model); LS('oaBase', q('.ob').value.trim() || DEF.oaBase); LS('oaKey', q('.ok2').value.trim()); LS('oaModel', q('.om').value.trim() || DEF.oaModel); LS('kimiKey', q('.kk').value.trim()); LS('kimiModel', q('.km').value.trim() || DEF.kimiModel); close(); A.toast('Настройки помощника сохранены'); };
   m.appendChild(d); m.classList.add('on');
 }
 

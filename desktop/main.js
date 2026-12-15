@@ -27,6 +27,11 @@ else {
       const r = await dialog.showSaveDialog(win, { defaultPath: name, filters: [{ name: 'Файл', extensions: [path.extname(name).slice(1) || '*'] }] });
       if (r.canceled || !r.filePath) return null; fs.writeFileSync(r.filePath, Buffer.from(data)); return r.filePath;
     });
+    // AI assistant requests to services that do not allow browser requests (Kimi)
+    ipcMain.handle('http-post', async (e, u, headers, body) => {
+      if (!/^https:\/\/api\.moonshot\.(ai|cn)\//.test(u)) throw new Error('Адрес не разрешён');
+      const r = await net.fetch(u, { method: 'POST', headers, body }); return { status: r.status, text: await r.text() };
+    });
     // Google sign-in: open the system browser, catch the redirect on a one-time local page
     let oauthServer = null;
     ipcMain.handle('oauth', (e, authUrl) => new Promise((resolve, reject) => {
