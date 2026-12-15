@@ -160,7 +160,8 @@ async function callOpenAI(base, key, model, native = false, newTokens = false) {
       if (parts.length) msgs.push({ role: 'user', content: parts });
     }
   }
-  const body = { model, ...(newTokens ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }), messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
+  // OpenAI: tool calls in Chat Completions need reasoning switched off for current GPT models
+  const body = { model, ...(newTokens ? { max_completion_tokens: 4096, reasoning_effort: 'none' } : { max_tokens: 4096 }), messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
   const url = base.replace(/\/+$/, '') + '/chat/completions', hdr = { authorization: 'Bearer ' + key };
   const r = native ? await postJSON(url, hdr, body) : await (async () => { const x = await fetch(url, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', ...hdr }, body: JSON.stringify(body) }); return { ok: x.ok, status: x.status, j: await x.json().catch(() => ({})) }; })();
   const j = r.j;
