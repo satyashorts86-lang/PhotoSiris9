@@ -18,6 +18,7 @@
     "esbuild": "^0.28.2",
     "gifenc": "^1.0.3",
     "jspdf": "^4.2.1",
+    "mp4-muxer": "^5.2.2",
     "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^6.5.438",
     "utif": "^3.1.0"

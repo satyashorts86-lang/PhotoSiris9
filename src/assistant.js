@@ -16,7 +16,32 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const EXAMPLES = ['Сделай фото ярче и сочнее', 'Размой фон, оставь человека резким', 'Убери фон', 'Сделай небо более синим', 'Добавь надпись «Привет» сверху', 'Сделай чёрно-белым, кроме человека'];
 
 // ---------------- tools ----------------
+const vmode = () => !!(A && A.video && A.video.active);
+function videoTools() {
+  const V = A.video.agent;
+  return [
+    { name: 'look', description: 'Посмотреть кадр видео в момент time (секунды) или под курсором.', input_schema: { type: 'object', properties: { time: { type: 'number' } } } },
+    { name: 'video_state', description: 'Состояние видеопроекта: формат, длительность, курсор, все клипы с id, дорожкой (v1 основное видео, v2 наложение, tx текст, au музыка), началом и концом на таймлайне, скоростью, громкостью, фильтром.', input_schema: { type: 'object', properties: {} } },
+    { name: 'video_edit', description: 'Изменить клип. action: split (разрезать в момент at), delete, move (start, lane), trim (start, duration, source_in — с какой секунды исходника начинать), speed (value 0.25–4), volume (value 0–200 %), filter (preset из списка или filter {' + V.FILTER_KEYS.join(', ') + '}: -100..100, blur 0..40), fade (fade_in, fade_out в секундах), fit (value cover|contain), duplicate, text (text, color, size, y — для текстового клипа). Пресеты фильтров: ' + V.PRESETS.join(', ') + '.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['split', 'delete', 'move', 'trim', 'speed', 'volume', 'filter', 'fade', 'fit', 'duplicate', 'text'] }, clip_id: { type: 'string' }, at: { type: 'number' }, start: { type: 'number' }, duration: { type: 'number' }, source_in: { type: 'number' }, lane: { type: 'string', enum: ['v1', 'v2', 'tx', 'au'] }, value: {}, preset: { type: 'string' }, filter: { type: 'object' }, fade_in: { type: 'number' }, fade_out: { type: 'number' }, text: { type: 'string' }, color: { type: 'string' }, size: { type: 'number' }, y: { type: 'number' } }, required: ['action'] } },
+    { name: 'video_add_text', description: 'Добавить текст поверх видео: text, start и dur в секундах, y — высота в % (10 верх, 50 центр, 85 низ), color, size (≈60–140), bg — цвет плашки или пусто.', input_schema: { type: 'object', properties: { text: { type: 'string' }, start: { type: 'number' }, dur: { type: 'number' }, y: { type: 'number' }, color: { type: 'string' }, size: { type: 'number' }, bg: { type: 'string' } }, required: ['text'] } },
+    { name: 'video_format', description: 'Формат кадра: 9:16 (Reels/TikTok), 16:9 (YouTube), 1:1, 4:5.', input_schema: { type: 'object', properties: { aspect: { type: 'string', enum: ['9:16', '16:9', '1:1', '4:5'] } }, required: ['aspect'] } },
+    { name: 'video_seek', description: 'Поставить курсор таймлайна на time секунд.', input_schema: { type: 'object', properties: { time: { type: 'number' } }, required: ['time'] } },
+    { name: 'video_add_photo', description: 'Добавить в конец основной дорожки текущее фото из фоторедактора PS9.', input_schema: { type: 'object', properties: {} } },
+    { name: 'video_export', description: 'Экспортировать видео в MP4 и сохранить на устройство. Только если пользователь просит сохранить или экспортировать.', input_schema: { type: 'object', properties: {} } },
+  ];
+}
+function videoSystem() {
+  return `Ты — ИИ-помощник видеоредактора внутри PhotoSiris9 (PS9). Пользователь пишет, что сделать с видео, — ты сам выполняешь это инструментами.
+- К сообщению приложены кадр под курсором и состояние проекта (клипы с id и временем в секундах).
+- Дорожки: v1 — основное видео (клипы идут подряд), v2 — наложение поверх, tx — текст, au — музыка.
+- Чтобы убрать кусок из середины: split в начале и в конце куска, затем delete средней части (клипы на v1 сдвинутся сами).
+- После правок вызывай look (при необходимости с time), чтобы проверить кадр.
+- Не экспортируй без просьбы пользователя.
+- Отвечай кратко, на языке пользователя: 1–2 предложения о сделанном.`;
+}
 function tools() {
+  if (vmode()) return videoTools();
   const P = { type: 'number', description: 'в процентах от размера изображения (0–100), отсчёт от левого верхнего угла' };
   const adjKinds = Object.keys(AX.ADJ).filter(k => k !== 'lut'), fxKinds = Object.keys(AX.FX);
   return [
@@ -48,6 +73,7 @@ function tools() {
   ];
 }
 function system() {
+  if (vmode()) return videoSystem();
   const adjKinds = Object.keys(AX.ADJ).filter(k => k !== 'lut' && k !== 'curves');
   return `Ты — ИИ-помощник внутри графического редактора PhotoSiris9 (PS9). Пользователь пишет, что сделать с изображением, а ты сам выполняешь это инструментами редактора.
 
@@ -77,6 +103,20 @@ ${AX.STYLE_DEFS.map(([k, n, ps]) => `${k} — ${n}: ${ps.map(p => p[0] + (Array.
 // ---------------- execution ----------------
 async function exec(name, a) {
   a = a || {};
+  if (vmode()) {
+    const V = A.video.agent;
+    switch (name) {
+      case 'look': return { text: 'Кадр видео:', image: await V.frameJpeg(a.time) };
+      case 'video_state': return { text: JSON.stringify(V.state()) };
+      case 'video_edit': return { text: await V.edit(a) };
+      case 'video_add_text': return { text: await V.addText(a) };
+      case 'video_format': return { text: await V.format(a) };
+      case 'video_seek': return { text: await V.seek(a) };
+      case 'video_add_photo': return { text: await V.addPhoto() };
+      case 'video_export': return { text: await V.export() };
+    }
+    throw new Error('В видеорежиме этот инструмент недоступен: ' + name);
+  }
   switch (name) {
     case 'look': { const j = AX.snapshotJpeg(); if (!j) return { text: 'Нет открытого документа' }; return { text: 'Текущее изображение:', image: j }; }
     case 'get_state': return { text: JSON.stringify(AX.state()) };
@@ -98,12 +138,14 @@ async function exec(name, a) {
   }
   throw new Error('Неизвестный инструмент ' + name);
 }
-const STEP_RU = { look: 'Смотрю на результат', get_state: 'Проверяю слои', new_document: 'Новый документ', select: 'Выделение', adjust: 'Коррекция', filter: 'Фильтр', retouch: 'Ретушь', remove_object: 'Удаление объекта', generative_fill: 'Генеративная заливка', background: 'Фон', add_text: 'Текст', edit_text: 'Правка текста', layer: 'Слой', crop: 'Кадрирование', resize: 'Размер', fill: 'Заливка', command: 'Команда' };
+const STEP_RU = { video_state: 'Смотрю таймлайн', video_edit: 'Монтаж', video_add_text: 'Текст на видео', video_format: 'Формат кадра', video_seek: 'Перемотка', video_add_photo: 'Фото в видео', video_export: 'Экспорт видео', look: 'Смотрю на результат', get_state: 'Проверяю слои', new_document: 'Новый документ', select: 'Выделение', adjust: 'Коррекция', filter: 'Фильтр', retouch: 'Ретушь', remove_object: 'Удаление объекта', generative_fill: 'Генеративная заливка', background: 'Фон', add_text: 'Текст', edit_text: 'Правка текста', layer: 'Слой', crop: 'Кадрирование', resize: 'Размер', fill: 'Заливка', command: 'Команда' };
 function stepLabel(name, a) {
   a = a || {}; let x = STEP_RU[name] || name;
   if (name === 'adjust' && AX.ADJ[a.kind]) x += ': ' + AX.ADJ[a.kind].ru; else if (name === 'filter' && AX.FX[a.kind]) x += ': ' + AX.FX[a.kind].ru;
   else if (name === 'select') x += ': ' + ({ rect: 'прямоугольник', ellipse: 'овал', subject: 'объект (ИИ)', color: 'по цвету', invert: 'инверсия', all: 'всё', none: 'снять' }[a.mode] || a.mode);
   else if (name === 'command' && AX.CMDS[a.name]) x += ': ' + AX.CMDS[a.name]; else if (name === 'add_text') x += ': «' + String(a.text || '').slice(0, 30) + '»';
+  else if (name === 'video_edit') x += ': ' + ({ split: 'разрезать', delete: 'удалить', move: 'переместить', trim: 'обрезать', speed: 'скорость', volume: 'громкость', filter: 'фильтр', fade: 'затухание', fit: 'заполнение', duplicate: 'копия', text: 'текст' }[a.action] || a.action);
+  else if (name === 'video_add_text') x += ': «' + String(a.text || '').slice(0, 30) + '»';
   else if (name === 'background') x += ': ' + ({ remove: 'убрать', color: 'цвет', blur: 'размытие', generate: 'генерация' }[a.action] || a.action);
   return x;
 }
@@ -232,10 +274,15 @@ async function send(text) {
   addMsg('user', esc(text));
   const turn = addMsg('bot', '<div class="steps"></div><div class="txt"><span class="dots"><i></i><i></i><i></i></span></div>');
   const steps = turn.querySelector('.steps'), txt = turn.querySelector('.txt');
-  const startPos = AX.historyPos(), startDoc = A.doc; let said = '', changed = false;
+  const startPos = AX.historyPos(), startDoc = A.doc, inVideo = vmode(); let said = '', changed = false;
   const content = [];
-  if (imgChk.checked && A.doc) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: AX.snapshotJpeg() } });
-  content.push({ type: 'text', text: text + '\n\n[Состояние редактора]\n' + JSON.stringify(AX.state()) });
+  if (vmode()) {
+    if (imgChk.checked && A.video.agent.state().clips.length) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await A.video.agent.frameJpeg() } });
+    content.push({ type: 'text', text: text + '\n\n[Видеопроект]\n' + JSON.stringify(A.video.agent.state()) });
+  } else {
+    if (imgChk.checked && A.doc) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: AX.snapshotJpeg() } });
+    content.push({ type: 'text', text: text + '\n\n[Состояние редактора]\n' + JSON.stringify(AX.state()) });
+  }
   messages.push({ role: 'user', content });
   try {
     for (let round = 0; round < 16 && !stopReq; round++) {
@@ -272,7 +319,7 @@ async function send(text) {
     else txt.innerHTML = `<span class="err">${esc(e.message === 'Failed to fetch' ? 'Нет связи с сервером ИИ. Проверьте интернет.' : e.message)}</span>`;
   } finally {
     busy = false; abort = null; setBusy(false); if (A.doc && innerWidth <= 900) A.fit();
-    if (changed && A.doc === startDoc && AX.historyPos() > startPos) {
+    if (changed && !inVideo && A.doc === startDoc && AX.historyPos() > startPos) {
       const u = h('<button class="btn sm undoall">↶ Отменить правки помощника</button>');
       u.onclick = () => { if (A.doc !== startDoc) return A.toast('Откройте тот же документ'); const n = AX.undoTo(startPos); u.disabled = true; u.textContent = n ? 'Отменено' : 'Нечего отменять'; };
       turn.appendChild(u);

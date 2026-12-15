@@ -9,6 +9,7 @@ import { initAssistant } from './assistant.js';
 import { initMobile } from './mobile.js';
 import { initAccount } from './account.js';
 import { initCloud } from './cloud.js';
+import { initVideo } from './video.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), vctx = view.getContext('2d');
@@ -305,6 +306,7 @@ initAssistant(A);
 initReport(A);
 initAccount(A);
 initCloud(A);
+initVideo(A);
 initMobile(A);
 { const t0 = A.tool.id; A.tool = null; A.setTool(t0); }
 recover();
