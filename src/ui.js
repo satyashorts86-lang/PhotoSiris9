@@ -472,7 +472,7 @@ function targetLayer(needRaster = true) {
 function withSel(orig, result) {
   const d = A.doc; if (!d.sel) return result;
   const o = cloneCanvas(orig), x = ctx2d(o), t = cloneCanvas(result), tx = ctx2d(t); tx.globalCompositeOperation = 'destination-in'; tx.drawImage(d.sel, 0, 0);
-  x.globalCompositeOperation = 'destination-out'; x.drawImage(d.sel, 0, 0); x.globalCompositeOperation = 'source-over'; x.drawImage(t, 0, 0); return o;
+  x.globalCompositeOperation = 'destination-out'; x.drawImage(d.sel, 0, 0); x.globalCompositeOperation = 'lighter'; x.drawImage(t, 0, 0); x.globalCompositeOperation = 'source-over'; return o; // lighter = orig·(1−m) + result·m, no alpha loss on feathered edges
 }
 function liveDialog(title, kind, REG, apply, o = {}) {
   const T = targetLayer(); if (!T) return; const orig = cloneCanvas(T.get()), before = A.snapshot(), p = o.p || (REG === ADJ ? defaults(kind) : fxDefaults(kind));
@@ -1007,7 +1007,7 @@ const MENUS = [
     ['Модификация', [['Граница…', () => cmd('border')], ['Сгладить…', () => cmd('smoothSel')], ['Расширить…', () => cmd('expand')], ['Сжать…', () => cmd('contract')], ['Растушевать…', () => cmd('feather'), 'Shift+F6']]], ['Смежные пиксели', () => cmd('grow')], ['Подобные оттенки', () => cmd('similar')], '-', ['Быстрая маска', () => cmd('quickMask'), 'Q'], ['Сохранить выделение', () => cmd('saveSel')], ['Загрузить выделение', () => cmd('loadSel')]]],
   ['Фильтр', () => { const g = {}; for (const k in FX) (g[FX[k].g] = g[FX[k].g] || []).push([FX[k].ru + '…', () => cmd('fx:' + k)]);
     return [['Последний фильтр', () => cmd('lastFilter'), 'Ctrl+Alt+F'], '-', ['Фильтр Camera Raw…', () => cmd('adj:cameraRaw'), 'Ctrl+Shift+A'], ['Пластика…', () => cmd('liquify'), 'Ctrl+Shift+X'], '-', ...Object.entries(g).map(([n, it]) => [n, it])]; }],
-  ['ИИ', [['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Настройки ИИ…', () => cmd('aiSettings')]]],
+  ['ИИ', [['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Помощник ИИ…', () => A.openAssistant && A.openAssistant()], ['Настройки ИИ…', () => cmd('aiSettings')]]],
   ['Просмотр', [['Увеличить', () => cmd('zoomIn'), 'Ctrl++'], ['Уменьшить', () => cmd('zoomOut'), 'Ctrl+−'], ['Показать во весь экран', () => cmd('zoomFit'), 'Ctrl+0'], ['100%', () => cmd('zoom100'), 'Ctrl+1'], '-', ['Линейки', () => cmd('rulers'), 'Ctrl+R', () => A.view.rulers], ['Сетка', () => cmd('grid'), "Ctrl+'", () => A.view.grid], ['Шаг сетки…', () => cmd('gridSize')], ['Направляющие', () => cmd('guides'), 'Ctrl+;', () => A.view.guides], ['Новая направляющая…', () => cmd('newGuide')], ['Удалить направляющие', () => cmd('clearGuides')], ['Привязка', () => cmd('snap'), 'Shift+Ctrl+;', () => A.view.snap], ['Края выделения', () => cmd('edges'), 'Ctrl+H', () => A.view.edges], '-', ['Цветопроба CMYK', () => cmd('proof'), 'Ctrl+Y', () => A.view.proof], ['Полноэкранный режим', () => cmd('fullscreen'), 'F11']]],
   ['Окно', () => [...PANEL_DEFS.map(([id, n]) => [n, () => { const s = layoutState(); s.hidden[id] = !s.hidden[id]; s.collapsed[id] = false; saveLayout(s); buildDock(); refreshPanels(); }, null, () => !layoutState().hidden[id]]), '-', ['Сбросить рабочую среду', () => cmd('resetLayout')], ['Шрифт интерфейса…', () => cmd('uiFont')], ['Добавить шрифт для текста…', () => cmd('loadFont')], ['Тёмная / светлая тема', () => cmd('theme')]]],
   ['Справка', [['Горячие клавиши', () => cmd('shortcuts')], ['О программе PhotoSiris9', () => cmd('about')]]],
@@ -1060,3 +1060,216 @@ export function shortcut(e) {
   for (const [cond, c] of map) if (cond) { cmd(c); return true; }
   return false;
 }
+
+// ================= AI assistant executor =================
+// Every function returns a short Russian result string or throws Error with a reason the model can read.
+const AX_CMDS = {
+  undo: 'Отменить последнее действие', redo: 'Повторить', autoTone: 'Автотон', autoContrast: 'Автоконтраст', autoColor: 'Автоцвет',
+  aiEnhance: 'Улучшить фото (авто, ИИ на устройстве)', flipH: 'Отразить холст по горизонтали', flipV: 'Отразить холст по вертикали',
+  rot90: 'Повернуть холст на 90° по часовой', rot270: 'Повернуть холст на 90° против часовой', rot180: 'Повернуть холст на 180°',
+  cropSel: 'Кадрировать по выделению', trim: 'Обрезать прозрачные края', newLayer: 'Новый пустой слой', dupLayer: 'Дублировать активный слой',
+  delLayer: 'Удалить активный слой', mergeDown: 'Объединить с нижним', mergeVisible: 'Объединить видимые', flatten: 'Свести изображение',
+  stampVisible: 'Отпечаток видимых на новый слой', rasterize: 'Растрировать активный слой', layerViaCopy: 'Скопировать выделение на новый слой',
+  layerViaCut: 'Вырезать выделение на новый слой', maskFromSel: 'Маска слоя из выделения', delMask: 'Удалить маску слоя', applyMask: 'Применить маску',
+  invertMask: 'Инвертировать маску', modeGray: 'Перевести в градации серого', clearStyle: 'Очистить стиль слоя', fillFG: 'Залить выделение основным цветом',
+  clear: 'Удалить пиксели в выделении', up: 'Слой выше', down: 'Слой ниже', top: 'Слой наверх', bottom: 'Слой вниз', zoomFit: 'Показать целиком',
+};
+function axDoc() { if (!A.doc) throw new Error('Нет открытого документа. Попросите пользователя открыть фото или создайте документ (new_document).'); return A.doc; }
+function axTarget(id) {
+  const d = axDoc();
+  if (id != null) { const L0 = d.layer(+id); if (!L0) throw new Error('Нет слоя с id ' + id); d.active = L0.id; }
+  let L = d.act;
+  if (L && L.editMask && L.mask) return { L, get: () => L.mask, set: c => { L.mask = c; L.touch(); } };
+  if (!L || L.type !== 'raster' || L.locked) {
+    if (id != null) throw new Error(`Слой «${L ? L.name : id}» не растровый или заблокирован. Сначала command rasterize.`);
+    const r = [...d.layers].reverse().find(l => l.type === 'raster' && d.isVisible(l) && !l.locked);
+    if (!r) throw new Error('Нет растрового слоя для обработки'); d.active = r.id; L = r;
+  }
+  return { L, get: () => L.canvas, set: c => { L.canvas = c; L.touch(); } };
+}
+function axClean(kind, REG, params, defs) {
+  const p = defs(kind), spec = REG[kind].params, bad = [];
+  for (const [k, v] of Object.entries(params || {})) {
+    const pr = spec.find(s => s[0] === k); if (!pr) { if (REG === ADJ && ADJ[kind].def && k in ADJ[kind].def) { p[k] = v; continue; } bad.push(k); continue; }
+    if (Array.isArray(pr[2])) { if (pr[2].includes(v)) p[k] = v; else bad.push(k); }
+    else if (pr[2] === 'bool') p[k] = !!v; else if (pr[2] === 'color') p[k] = String(v);
+    else { const n = +v; if (isNaN(n)) bad.push(k); else p[k] = Math.max(pr[2], Math.min(pr[3], n)); }
+  }
+  return { p, bad };
+}
+export function paramSpec(REG, keys) {
+  return keys.map(k => `${k} — ${REG[k].ru}${REG[k].params.length ? ': ' + REG[k].params.map(pr => Array.isArray(pr[2]) ? `${pr[0]} (${pr[1]}: ${pr[2].join('|')})` : pr[2] === 'bool' ? `${pr[0]} (${pr[1]}: true|false)` : pr[2] === 'color' ? `${pr[0]} (${pr[1]}: #rrggbb)` : `${pr[0]} (${pr[1]}: ${pr[2]}..${pr[3]}, по умолч. ${pr[4]})`).join(', ') : ''}`).join('\n');
+}
+export const AX = {
+  CMDS: AX_CMDS, ADJ, FX, STYLE_DEFS, BLEND_RU,
+  state() {
+    const d = A.doc; if (!d) return { document: null, open_documents: 0 };
+    const b = d.sel ? selBounds(d) : null;
+    return {
+      document: { name: d.name, width: d.w, height: d.h },
+      active_layer_id: d.active,
+      selection: b ? { x: b.x, y: b.y, w: b.w, h: b.h, x_pct: +(b.x / d.w * 100).toFixed(1), y_pct: +(b.y / d.h * 100).toFixed(1), w_pct: +(b.w / d.w * 100).toFixed(1), h_pct: +(b.h / d.h * 100).toFixed(1) } : null,
+      layers_top_to_bottom: [...d.layers].reverse().map(L => ({ id: L.id, name: L.name, type: L.type + (L.adjust ? ':' + L.adjust.kind : ''), visible: L.visible, opacity: Math.round(L.opacity * 100), blend: L.blend, locked: L.locked, mask: !!L.mask, ...(L.text ? { text: L.text.str } : {}), ...(L.parent ? { group: L.parent } : {}) })),
+      history_steps: d.hpos + 1,
+    };
+  },
+  snapshotJpeg(max = 1024, q = .82) {
+    const d = A.doc; if (!d) return null; const c = composite(d), k = Math.min(1, max / Math.max(d.w, d.h));
+    const t = mkCanvas(Math.max(1, Math.round(d.w * k)), Math.max(1, Math.round(d.h * k))), x = ctx2d(t);
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, t.width, t.height); x.drawImage(c, 0, 0, t.width, t.height);
+    if (d.sel) { // show selection outline so the model sees what is selected
+      const s = mkCanvas(t.width, t.height), sx = ctx2d(s); sx.drawImage(d.sel, 0, 0, t.width, t.height);
+      const e = mkCanvas(t.width, t.height), ex = ctx2d(e); ex.fillStyle = 'rgba(255,0,170,.28)'; ex.fillRect(0, 0, t.width, t.height); ex.globalCompositeOperation = 'destination-in'; ex.drawImage(s, 0, 0); x.drawImage(e, 0, 0);
+    }
+    return t.toDataURL('image/jpeg', q).split(',')[1];
+  },
+  historyPos() { return A.doc ? A.doc.hpos : -1; },
+  undoTo(pos) { const d = A.doc; if (!d) return 0; let n = 0; while (d.hpos > pos && n < 200) { A.undo(); n++; } return n; },
+  async newDocument({ width = 1080, height = 1080, background = '#ffffff', name }) {
+    const w = Math.max(1, Math.min(8000, width | 0)), hh = Math.max(1, Math.min(8000, height | 0)); A.newDoc(w, hh, name, background === 'transparent' ? 'transparent' : background); return `Создан документ ${w}×${hh}`;
+  },
+  async select({ mode, x = 0, y = 0, w = 100, h: hh = 100, op = 'new', feather = 0, tolerance = 32 }) {
+    const d = axDoc(), before = A.snapshot(), m = { new: 'new', add: 'add', subtract: 'sub', intersect: 'inter' }[op] || 'new';
+    const R = () => [x / 100 * d.w, y / 100 * d.h, w / 100 * d.w, hh / 100 * d.h];
+    switch (mode) {
+      case 'all': applySelOp(d, c => c.fillRect(0, 0, d.w, d.h), 'new'); break;
+      case 'none': d._lastSel = d.sel; d.sel = null; selChanged(d); break;
+      case 'invert': { const n = mkCanvas(d.w, d.h), c = ctx2d(n); c.fillRect(0, 0, d.w, d.h); if (d.sel) { c.globalCompositeOperation = 'destination-out'; c.drawImage(d.sel, 0, 0); } d.sel = n; selChanged(d); break; }
+      case 'rect': applySelOp(d, c => { const [a, b, cw, ch] = R(); c.fillRect(a, b, cw, ch); }, m); break;
+      case 'ellipse': applySelOp(d, c => { const [a, b, cw, ch] = R(); c.beginPath(); c.ellipse(a + cw / 2, b + ch / 2, Math.abs(cw / 2), Math.abs(ch / 2), 0, 0, Math.PI * 2); c.fill(); }, m); break;
+      case 'subject': {
+        A.busy('ИИ выделяет главный объект…');
+        try {
+          let src = composite(d), ox = 0, oy = 0;
+          if (!(x === 0 && y === 0 && w === 100 && hh === 100)) { const [a, b, cw, ch] = R().map(Math.round); src = mkCanvas(Math.max(1, cw), Math.max(1, ch)); ctx2d(src).drawImage(composite(d), -a, -b); ox = a; oy = b; }
+          const mk = await subjectMask(src, f => A.busy('Загрузка модели ИИ… ' + Math.round(f * 100) + '%'));
+          applySelOp(d, c => c.drawImage(thresholdMask(mk), ox, oy), m);
+        } finally { A.busy(null); }
+        break;
+      }
+      case 'color': {
+        const px = x / 100 * d.w | 0, py = y / 100 * d.h | 0, im = ctx2d(composite(d)).getImageData(0, 0, d.w, d.h);
+        const fm = floodMask(im, Math.min(d.w - 1, Math.max(0, px)), Math.min(d.h - 1, Math.max(0, py)), tolerance, false); applySelOp(d, c => c.drawImage(maskToCanvas(fm, d.w, d.h), 0, 0), m); break;
+      }
+      default: throw new Error('Неизвестный режим выделения: ' + mode);
+    }
+    if (feather > 0 && d.sel) { const n = mkCanvas(d.w, d.h), c = ctx2d(n); c.filter = `blur(${Math.min(250, feather)}px)`; c.drawImage(d.sel, 0, 0); d.sel = n; selChanged(d); }
+    A.commit('Помощник: выделение', before);
+    const b = d.sel ? selBounds(d) : null; return b ? `Выделено: x=${b.x} y=${b.y} ${b.w}×${b.h} пикс.` : 'Выделение снято (пусто)';
+  },
+  async adjust({ kind, params, as_layer = false, layer_id }) {
+    if (!ADJ[kind] || kind === 'lut') throw new Error('Неизвестная коррекция: ' + kind);
+    const d = axDoc(), { p, bad } = axClean(kind, ADJ, params, defaults);
+    if (as_layer) { const before = A.snapshot(); const L = d.addLayer(ADJ[kind].ru, 'adjust'); L.adjust = { kind, p }; if (d.sel) L.mask = cloneCanvas(d.sel); A.commit('Помощник: ' + ADJ[kind].ru, before); A.layersChanged(); return `Корректирующий слой «${ADJ[kind].ru}» (id ${L.id})` + (bad.length ? `; пропущены параметры: ${bad.join(', ')}` : ''); }
+    const T = axTarget(layer_id), before = A.snapshot(), o = cloneCanvas(T.get()), c = cloneCanvas(o), x = ctx2d(c), im = x.getImageData(0, 0, c.width, c.height);
+    runAdjust(kind, im, p); x.putImageData(im, 0, 0); T.set(withSel(o, c)); A.commit('Помощник: ' + ADJ[kind].ru, before);
+    return `${ADJ[kind].ru} применено к слою «${T.L.name}»${d.sel ? ' в выделении' : ''}` + (bad.length ? `; пропущены неверные параметры: ${bad.join(', ')}` : '');
+  },
+  async filter({ kind, params, layer_id }) {
+    if (!FX[kind]) throw new Error('Неизвестный фильтр: ' + kind);
+    const d = axDoc(), { p, bad } = axClean(kind, FX, params, fxDefaults), T = axTarget(layer_id), before = A.snapshot(), o = cloneCanvas(T.get());
+    A.busy(FX[kind].ru + '…'); await new Promise(r => setTimeout(r, 20));
+    try { T.set(withSel(o, FX[kind].fn(o, p, d))); } finally { A.busy(null); }
+    A.commit('Помощник: ' + FX[kind].ru, before);
+    return `${FX[kind].ru} применён к слою «${T.L.name}»${d.sel ? ' в выделении' : ''}` + (bad.length ? `; пропущены неверные параметры: ${bad.join(', ')}` : '');
+  },
+  async retouch({ kind, amount = 55, layer_id }) {
+    const T = axTarget(layer_id), before = A.snapshot(), o = cloneCanvas(T.get()), a = Math.max(0, Math.min(100, +amount || 0));
+    const names = { skin: 'Ретушь кожи', restore: 'Восстановление фото', enhance: 'Улучшение фото' };
+    if (!names[kind]) throw new Error('Неизвестная ретушь: ' + kind);
+    A.busy(names[kind] + '…'); await new Promise(r => setTimeout(r, 20));
+    try { const r = kind === 'skin' ? skinSmooth(o, a) : kind === 'enhance' ? autoEnhance(o) : restorePhoto(o, { denoise: a, sharp: 80, color: true }); T.set(withSel(o, await r)); } finally { A.busy(null); }
+    A.commit('Помощник: ' + names[kind], before); return names[kind] + ' выполнено';
+  },
+  async removeObject() {
+    const d = axDoc(); if (!d.sel) throw new Error('Сначала выделите объект (select)');
+    const T = axTarget(), before = A.snapshot(), m = mkCanvas(d.w, d.h), mx = ctx2d(m);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; mx.drawImage(d.sel, Math.cos(a) * 3, Math.sin(a) * 3); }
+    A.busy('Удаление объекта…'); try { await contentAwareFill(T.get(), m, f => A.busy('Удаление объекта… ' + Math.round(f * 100) + '%')); } finally { A.busy(null); }
+    T.L.touch(); d.sel = null; selChanged(d); A.commit('Помощник: удаление объекта', before); return 'Объект удалён, область заполнена окружением';
+  },
+  async generativeFill({ prompt }) {
+    const d = axDoc(); if (!d.sel) throw new Error('Сначала выделите область (select)');
+    const T = axTarget(), before = A.snapshot();
+    if (!prompt) { A.busy('Заливка с учётом содержимого…'); try { await contentAwareFill(T.get(), d.sel); } finally { A.busy(null); } T.L.touch(); A.commit('Помощник: заливка с учётом содержимого', before); return 'Область заполнена окружением'; }
+    if (!hfToken()) throw new Error('Для генерации нужен ключ Hugging Face: пусть пользователь откроет ИИ → Настройки ИИ…');
+    A.busy('Генерация…');
+    try {
+      const b = selBounds(d), L = d.addLayer('ИИ: ' + prompt.slice(0, 20)); L.parent = T.L.parent;
+      ctx2d(L.canvas).drawImage(composite(d), 0, 0); await generativeFill(L.canvas, d.sel, b, prompt);
+      const lx = ctx2d(L.canvas); lx.globalCompositeOperation = 'destination-in'; lx.filter = 'blur(3px)'; lx.drawImage(d.sel, 0, 0); lx.filter = 'none'; L.touch();
+      A.commit('Помощник: генеративная заливка', before); A.layersChanged(); return `Сгенерировано на новом слое (id ${L.id})`;
+    } finally { A.busy(null); }
+  },
+  async background({ action, color = '#ffffff', prompt }) {
+    const d = axDoc(), T = axTarget(), before = A.snapshot();
+    A.busy('Удаление фона…');
+    try {
+      const mk = await subjectMask(composite(d), f => A.busy('Загрузка модели ИИ… ' + Math.round(f * 100) + '%')), mm = thresholdMask(mk);
+      if (!T.L.mask) T.L.mask = mkCanvas(d.w, d.h); const mx = ctx2d(T.L.mask); mx.clearRect(0, 0, d.w, d.h); mx.drawImage(mm, 0, 0); T.L.maskOn = true; T.L.touch();
+      if (action !== 'remove') {
+        const idx = d.layers.indexOf(T.L), B = d.addLayer('Новый фон', 'raster', idx); B.parent = T.L.parent; const bx = ctx2d(B.canvas);
+        if (action === 'color') { bx.fillStyle = color; bx.fillRect(0, 0, d.w, d.h); }
+        else if (action === 'blur') { const f = mkCanvas(d.w, d.h), fx = ctx2d(f); fx.filter = 'blur(18px)'; fx.drawImage(T.L.canvas, 0, 0); bx.drawImage(f, 0, 0); }
+        else if (action === 'generate') { if (!hfToken()) throw new Error('Для генерации фона нужен ключ Hugging Face (ИИ → Настройки ИИ…)'); A.busy('Генерация фона…'); const g = await hfTextToImage(prompt || 'beautiful studio background', d.w, d.h); const k = Math.max(d.w / g.width, d.h / g.height); bx.drawImage(g, (d.w - g.width * k) / 2, (d.h - g.height * k) / 2, g.width * k, g.height * k); }
+        else throw new Error('Неизвестное действие с фоном: ' + action);
+        d.active = T.L.id;
+      }
+    } finally { A.busy(null); }
+    A.commit('Помощник: фон', before); A.layersChanged(); return action === 'remove' ? 'Фон скрыт маской слоя' : 'Фон заменён (новый слой под объектом)';
+  },
+  async addText({ text, x = 50, y = 50, size, color = '#ffffff', font = 'Inter', bold = false, italic = false, align = 'center', stroke_color, stroke_width = 0 }) {
+    const d = axDoc(), before = A.snapshot(), L = d.addLayer('Текст', 'text');
+    L.text = { str: String(text || 'Текст'), font, size: +size || Math.round(Math.min(d.w, d.h) / 10), color, bold: !!bold, italic: !!italic, tracking: 0, leading: 1.2, align, x: x / 100 * d.w, y: y / 100 * d.h, arc: 0, stroke: { on: !!stroke_width, color: stroke_color || '#000000', width: +stroke_width || 3 } };
+    // centre the box on the requested point
+    const b = textBox(d, L.text); if (align === 'center') L.text.x -= (b.x - L.text.x) + b.w / 2; else if (align === 'right') L.text.x -= (b.x - L.text.x) + b.w; L.text.y -= (b.y - L.text.y) + b.h / 2;
+    L.name = String(text).slice(0, 24); L.touch(); A.commit('Помощник: текст', before); A.layersChanged(); return `Текстовый слой id ${L.id}`;
+  },
+  async editText({ layer_id, text, size, color, font, bold, italic }) {
+    const d = axDoc(), L = d.layer(+layer_id); if (!L || L.type !== 'text') throw new Error('Нет текстового слоя ' + layer_id);
+    const before = A.snapshot(), t = L.text; if (text != null) { t.str = String(text); L.name = t.str.slice(0, 24); } if (size) t.size = +size; if (color) t.color = color; if (font) t.font = font; if (bold != null) t.bold = !!bold; if (italic != null) t.italic = !!italic;
+    L.touch(); A.commit('Помощник: изменить текст', before); A.layersChanged(); return 'Текст изменён';
+  },
+  async layer({ layer_id, opacity, blend, visible, name, style, active }) {
+    const d = axDoc(), L = layer_id != null ? d.layer(+layer_id) : d.act; if (!L) throw new Error('Нет слоя ' + layer_id);
+    const before = A.snapshot(), done = [];
+    if (opacity != null) { L.opacity = Math.max(0, Math.min(100, +opacity)) / 100; done.push('непрозрачность'); }
+    if (blend) { if (!BLEND_RU[blend]) throw new Error('Неизвестный режим наложения: ' + blend); L.blend = blend; done.push('режим ' + BLEND_RU[blend]); }
+    if (visible != null) { L.visible = !!visible; done.push(visible ? 'показан' : 'скрыт'); }
+    if (name) { L.name = String(name); done.push('имя'); }
+    if (style) for (const [k, v] of Object.entries(style)) {
+      const def = STYLE_DEFS.find(s => s[0] === k); if (!def) throw new Error('Неизвестный стиль: ' + k);
+      L.style = L.style || {}; const st = L.style[k] = L.style[k] || { on: false };
+      for (const pr of def[2]) if (st[pr[0]] === undefined) st[pr[0]] = Array.isArray(pr[2]) ? pr[3] : (pr[2] === 'color' ? pr[3] : pr[4]);
+      if (v === false || v === null) st.on = false; else { st.on = true; if (typeof v === 'object') for (const [pk, pv] of Object.entries(v)) if (def[2].some(pr => pr[0] === pk)) st[pk] = pv; }
+      done.push('стиль ' + def[1]);
+    }
+    if (active) { d.active = L.id; done.push('активный'); }
+    L.touch(); A.commit('Помощник: слой', before); A.layersChanged(); return `Слой «${L.name}»: ${done.join(', ') || 'без изменений'}`;
+  },
+  async crop({ x, y, w, h: hh }) {
+    const d = axDoc(), X = Math.round(x / 100 * d.w), Y = Math.round(y / 100 * d.h), W = Math.round(w / 100 * d.w), H = Math.round(hh / 100 * d.h);
+    if (W < 1 || H < 1) throw new Error('Пустая рамка'); A.cropTo(X, Y, W, H); return `Кадрировано до ${W}×${H}`;
+  },
+  async resize({ width, height }) {
+    const d = axDoc(); let W = +width | 0, H = +height | 0; if (!W && !H) throw new Error('Укажите width или height');
+    if (!W) W = Math.round(H * d.w / d.h); if (!H) H = Math.round(W * d.h / d.w); W = Math.min(16000, Math.max(1, W)); H = Math.min(16000, Math.max(1, H));
+    const before = A.snapshot(), sx = W / d.w, sy = H / d.h;
+    const rs = cv => { const n = mkCanvas(W, H), x = ctx2d(n); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, W, H); return n; };
+    for (const L of d.layers) { L.canvas = rs(L.canvas); if (L.mask) L.mask = rs(L.mask); if (L.text) { L.text.x *= sx; L.text.y *= sy; L.text.size *= sy; } if (L.shape) { L.shape.x *= sx; L.shape.y *= sy; L.shape.w *= sx; L.shape.h *= sy; L.shape.sw *= sy; } if (L.smart) { const t = L.smart.t; t.cx *= sx; t.cy *= sy; t.sx *= sx; t.sy *= sy; } L.touch(); }
+    if (d.sel) d.sel = rs(d.sel); d.w = W; d.h = H; selChanged(d); A.commit('Помощник: размер изображения', before); A.fit(); return `Размер изображения ${W}×${H}`;
+  },
+  async fill({ color = '#000000', new_layer = false, opacity = 100 }) {
+    const d = axDoc(), before = A.snapshot(); let L;
+    if (new_layer) L = d.addLayer('Заливка'); else L = axTarget().L;
+    const x = ctx2d(L.canvas), t = mkCanvas(d.w, d.h), tx = ctx2d(t); tx.fillStyle = color; tx.fillRect(0, 0, d.w, d.h);
+    if (d.sel) { tx.globalCompositeOperation = 'destination-in'; tx.drawImage(d.sel, 0, 0); }
+    x.globalAlpha = Math.max(0, Math.min(100, opacity)) / 100; x.drawImage(t, 0, 0); x.globalAlpha = 1; L.touch();
+    A.commit('Помощник: заливка', before); A.layersChanged(); return `Залито цветом ${color}` + (new_layer ? ` на новом слое id ${L.id}` : '');
+  },
+  async command({ name }) {
+    if (!AX_CMDS[name]) throw new Error('Неизвестная команда: ' + name);
+    axDoc(); const h0 = A.doc.hpos, r = cmd(name); if (r && r.then) await r;
+    return AX_CMDS[name] + (A.doc && A.doc.hpos === h0 && !['undo', 'redo', 'zoomFit'].includes(name) ? ' — не выполнено (нет подходящего слоя или выделения)' : ' — готово');
+  },
+};

@@ -3,7 +3,15 @@ import { mkCanvas, ctx2d } from './core.js';
 const C = v => v < 0 ? 0 : v > 255 ? 255 : v;
 const getD = cv => ctx2d(cv).getImageData(0, 0, cv.width, cv.height);
 function fromData(im) { const c = mkCanvas(im.width, im.height); ctx2d(c).putImageData(im, 0, 0); return c; }
-export function gblur(src, r) { const c = mkCanvas(src.width, src.height), x = ctx2d(c); if (r > 0) x.filter = `blur(${r}px)`; x.drawImage(src, 0, 0); x.filter = 'none'; return c; }
+export function gblur(src, r) {
+  const w = src.width, h = src.height, c = mkCanvas(w, h), x = ctx2d(c); if (!(r > 0)) { x.drawImage(src, 0, 0); return c; }
+  // extend the edge pixels outward so the blur does not fade the image borders to transparent
+  const p = Math.min(Math.ceil(r * 3), Math.max(w, h)), e = mkCanvas(w + p * 2, h + p * 2), ex = ctx2d(e);
+  ex.drawImage(src, p, p);
+  ex.drawImage(src, 0, 0, 1, h, 0, p, p, h); ex.drawImage(src, w - 1, 0, 1, h, p + w, p, p, h);
+  ex.drawImage(e, 0, p, w + p * 2, 1, 0, 0, w + p * 2, p); ex.drawImage(e, 0, p + h - 1, w + p * 2, 1, 0, p + h, w + p * 2, p);
+  x.filter = `blur(${r}px)`; x.drawImage(e, -p, -p); x.filter = 'none'; return c;
+}
 function edgeBlur(src, r) {
   // blur that doesn't fade at transparent borders: blur premultiplied then un-premultiply via alpha blur
   return gblur(src, r);

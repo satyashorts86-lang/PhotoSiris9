@@ -4,6 +4,7 @@ import { TOOLS, GROUPS, bindApp, ICONS } from './tools.js';
 import { pathToCanvasPath, textBox, renderText } from './render.js';
 import { openFile, kvGet, kvSet, kvDel, saveProject, openProject } from './io.js';
 import * as UI from './ui.js';
+import { initAssistant } from './assistant.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), vctx = view.getContext('2d');
@@ -296,6 +297,7 @@ async function recover() {
 if (window.ps9desktop) window.ps9desktop.onOpenFile((name, buf) => A.openFiles([new File([buf], name)]));
 // ---------- start ----------
 UI.init(A);
+initAssistant(A);
 { const t0 = A.tool.id; A.tool = null; A.setTool(t0); }
 recover();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
