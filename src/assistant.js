@@ -7,7 +7,8 @@ const $ = s => document.querySelector(s);
 const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LS = (k, v) => v === undefined ? (localStorage.getItem('ps9_as_' + k) || '') : localStorage.setItem('ps9_as_' + k, v);
-const DEF = { provider: 'anthropic', model: 'claude-sonnet-5-5', oaBase: 'https://router.huggingface.co/v1', oaModel: 'Qwen/Qwen2.5-VL-72B-Instruct', kimiModel: 'kimi-k3.1-pro' };
+const DEF = { provider: 'anthropic', model: 'claude-sonnet-5-5', oaBase: 'https://router.huggingface.co/v1', oaModel: 'Qwen/Qwen2.5-VL-72B-Instruct', kimiModel: 'kimi-k3.1-pro', gptModel: 'gpt-6.3-astra' };
+const GPT_BASE = 'https://api.openai.com/v1';
 const KIMI_BASE = 'https://api.moonshot.ai/v1';
 const cfg = k => LS(k) || DEF[k] || '';
 
@@ -113,6 +114,7 @@ async function callModel() {
   abort = new AbortController();
   if (cfg('provider') === 'openai') return callOpenAI(cfg('oaBase'), cfg('oaKey') || localStorage.getItem('ps9_hf_token') || '', cfg('oaModel'));
   if (cfg('provider') === 'kimi') return callOpenAI(KIMI_BASE, cfg('kimiKey'), cfg('kimiModel'), true);
+  if (cfg('provider') === 'chatgpt') return callOpenAI(GPT_BASE, cfg('gptKey'), cfg('gptModel'), true, true);
   const key = cfg('key'); if (!key) throw new Error('NO_KEY');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', signal: abort.signal,
@@ -140,7 +142,7 @@ async function postJSON(url, headers, body) {
   const r = await fetch(url, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) };
 }
-async function callOpenAI(base, key, model, native = false) {
+async function callOpenAI(base, key, model, native = false, newTokens = false) {
   if (!key) throw new Error('NO_KEY');
   const msgs = [{ role: 'system', content: system() }];
   for (const m of messages) {
@@ -158,7 +160,7 @@ async function callOpenAI(base, key, model, native = false) {
       if (parts.length) msgs.push({ role: 'user', content: parts });
     }
   }
-  const body = { model, max_tokens: 4096, messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
+  const body = { model, ...(newTokens ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }), messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
   const url = base.replace(/\/+$/, '') + '/chat/completions', hdr = { authorization: 'Bearer ' + key };
   const r = native ? await postJSON(url, hdr, body) : await (async () => { const x = await fetch(url, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', ...hdr }, body: JSON.stringify(body) }); return { ok: x.ok, status: x.status, j: await x.json().catch(() => ({})) }; })();
   const j = r.j;
@@ -192,7 +194,7 @@ function trimHistory() {
 // ---------------- conversation ----------------
 async function send(text) {
   text = text.trim(); if (!text || busy) return;
-  if ((cfg('provider') === 'anthropic' && !cfg('key')) || (cfg('provider') === 'kimi' && !cfg('kimiKey'))) { settings(true); return; }
+  if ((cfg('provider') === 'anthropic' && !cfg('key')) || (cfg('provider') === 'kimi' && !cfg('kimiKey')) || (cfg('provider') === 'chatgpt' && !cfg('gptKey'))) { settings(true); return; }
   busy = true; stopReq = false; setBusy(true); input.value = ''; autoGrow();
   addMsg('user', esc(text));
   const turn = addMsg('bot', '<div class="steps"></div><div class="txt"><span class="dots"><i></i><i></i><i></i></span></div>');
@@ -261,11 +263,16 @@ function settings(reason) {
   const m = $('#modal'); m.innerHTML = '';
   const d = h(`<div class="dlg"><div class="dh">Настройки помощника ИИ</div><div class="db">
     ${reason ? '<p style="color:var(--accent2)">Чтобы помощник работал, нужен ключ API модели ИИ.</p>' : ''}
-    <div class="drow"><label>Модель ИИ</label><select class="pv"><option value="anthropic">Claude (Anthropic) — рекомендуется</option><option value="kimi">Kimi (Moonshot AI)</option><option value="openai">OpenAI-совместимый сервис (Hugging Face и др.)</option></select></div>
+    <div class="drow"><label>Модель ИИ</label><select class="pv"><option value="anthropic">Claude (Anthropic) — рекомендуется</option><option value="chatgpt">ChatGPT (OpenAI)</option><option value="kimi">Kimi (Moonshot AI)</option><option value="openai">OpenAI-совместимый сервис (Hugging Face и др.)</option></select></div>
     <div class="g-a">
       <p class="muted">Ключ: platform.claude.com → Settings → API keys → Create key. Оплата по использованию; одна правка обычно стоит меньше цента.</p>
       <div class="drow"><label>Ключ (sk-ant-…)</label><input type="password" class="k" placeholder="sk-ant-..."></div>
       <div class="drow"><label>Модель</label><input type="text" class="m"></div>
+    </div>
+    <div class="g-g">
+      <p class="muted">Ключ: platform.openai.com → API keys → Create new secret key. Нужен пополненный баланс (оплачивается отдельно от подписки ChatGPT Plus).</p>
+      <div class="drow"><label>Ключ OpenAI (sk-…)</label><input type="password" class="gk" placeholder="sk-..."></div>
+      <div class="drow"><label>Модель</label><input type="text" class="gm"></div>
     </div>
     <div class="g-k">
       <p class="muted">Ключ: platform.kimi.ai → Console → API Keys → Create. Нужен пополненный баланс. Kimi видит фото и умеет вызывать инструменты PS9.</p>
@@ -281,11 +288,11 @@ function settings(reason) {
     <p class="muted">Ключи хранятся только на этом устройстве и отправляются только выбранному сервису ИИ.</p>
   </div><div class="df"><button class="btn cancel">Отмена</button><button class="btn pri ok">Сохранить</button></div></div>`);
   const q = s => d.querySelector(s), pv = q('.pv');
-  pv.value = cfg('provider'); q('.k').value = LS('key'); q('.m').value = cfg('model'); q('.ob').value = cfg('oaBase'); q('.ok2').value = LS('oaKey'); q('.om').value = cfg('oaModel'); q('.kk').value = LS('kimiKey'); q('.km').value = cfg('kimiModel');
-  const sw = () => { q('.g-a').style.display = pv.value === 'anthropic' ? '' : 'none'; q('.g-o').style.display = pv.value === 'openai' ? '' : 'none'; q('.g-k').style.display = pv.value === 'kimi' ? '' : 'none'; }; pv.onchange = sw; sw();
+  pv.value = cfg('provider'); q('.k').value = LS('key'); q('.m').value = cfg('model'); q('.ob').value = cfg('oaBase'); q('.ok2').value = LS('oaKey'); q('.om').value = cfg('oaModel'); q('.kk').value = LS('kimiKey'); q('.km').value = cfg('kimiModel'); q('.gk').value = LS('gptKey'); q('.gm').value = cfg('gptModel');
+  const sw = () => { q('.g-a').style.display = pv.value === 'anthropic' ? '' : 'none'; q('.g-o').style.display = pv.value === 'openai' ? '' : 'none'; q('.g-k').style.display = pv.value === 'kimi' ? '' : 'none'; q('.g-g').style.display = pv.value === 'chatgpt' ? '' : 'none'; }; pv.onchange = sw; sw();
   const close = () => { m.classList.remove('on'); m.innerHTML = ''; };
   q('.cancel').onclick = close;
-  q('.ok').onclick = () => { LS('provider', pv.value); LS('key', q('.k').value.trim()); LS('model', q('.m').value.trim() || DEF.model); LS('oaBase', q('.ob').value.trim() || DEF.oaBase); LS('oaKey', q('.ok2').value.trim()); LS('oaModel', q('.om').value.trim() || DEF.oaModel); LS('kimiKey', q('.kk').value.trim()); LS('kimiModel', q('.km').value.trim() || DEF.kimiModel); close(); A.toast('Настройки помощника сохранены'); };
+  q('.ok').onclick = () => { LS('provider', pv.value); LS('key', q('.k').value.trim()); LS('model', q('.m').value.trim() || DEF.model); LS('oaBase', q('.ob').value.trim() || DEF.oaBase); LS('oaKey', q('.ok2').value.trim()); LS('oaModel', q('.om').value.trim() || DEF.oaModel); LS('kimiKey', q('.kk').value.trim()); LS('kimiModel', q('.km').value.trim() || DEF.kimiModel); LS('gptKey', q('.gk').value.trim()); LS('gptModel', q('.gm').value.trim() || DEF.gptModel); close(); A.toast('Настройки помощника сохранены'); };
   m.appendChild(d); m.classList.add('on');
 }
 

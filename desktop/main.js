@@ -29,7 +29,7 @@ else {
     });
     // AI assistant requests to services that do not allow browser requests (Kimi)
     ipcMain.handle('http-post', async (e, u, headers, body) => {
-      if (!/^https:\/\/api\.moonshot\.(ai|cn)\//.test(u)) throw new Error('Адрес не разрешён');
+      if (!/^https:\/\/(api\.moonshot\.(ai|cn)|api\.openai\.com)\//.test(u)) throw new Error('Адрес не разрешён');
       const r = await net.fetch(u, { method: 'POST', headers, body }); return { status: r.status, text: await r.text() };
     });
     // Google sign-in: open the system browser, catch the redirect on a one-time local page
