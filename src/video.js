@@ -307,9 +307,9 @@ export async function hideObject(clipId, outRect, mode = 'erase', color) {
 }
 
 // ---------------- export ----------------
-async function pickVideoCodec(w, hh) {
-  for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) { try { const c = { codec, width: w, height: hh, bitrate: 8e6, framerate: P.fps }; if ((await VideoEncoder.isConfigSupported(c)).supported) return { c, mux: 'avc' }; } catch { } }
-  for (const codec of ['vp09.00.40.08', 'vp8']) { try { const c = { codec, width: w, height: hh, bitrate: 8e6, framerate: P.fps }; if ((await VideoEncoder.isConfigSupported(c)).supported) return { c, mux: codec.startsWith('vp09') ? 'vp9' : null }; } catch { } }
+async function pickVideoCodec(w, hh, br = 8e6, fr = P.fps) {
+  for (const codec of ['avc1.640033', 'avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) { try { const c = { codec, width: w, height: hh, bitrate: br, framerate: fr }; if ((await VideoEncoder.isConfigSupported(c)).supported) return { c, mux: 'avc' }; } catch { } }
+  for (const codec of ['vp09.00.51.08', 'vp09.00.40.08', 'vp8']) { try { const c = { codec, width: w, height: hh, bitrate: br, framerate: fr }; if ((await VideoEncoder.isConfigSupported(c)).supported) return { c, mux: codec.startsWith('vp09') ? 'vp9' : null }; } catch { } }
   return null;
 }
 async function pickAudioCodec() {
@@ -335,21 +335,51 @@ async function mixAudio(total) {
   }
   return any ? ctx.startRendering() : null;
 }
-export async function exportVideo(onProgress) {
+// ---- quality enhancement for upscaled export: sharpening (SVG convolution) + a little contrast/colour ----
+function sharpFilter(up) {
+  const id = 'ps9sharp' + up; if (!document.getElementById(id)) {
+    const a = up >= 4 ? .55 : .38, k = [0, -a, 0, -a, 1 + 4 * a, -a, 0, -a, 0].map(v => +v.toFixed(3)).join(' ');
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+    d.innerHTML = `<svg width="0" height="0"><filter id="${id}" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="${k}" preserveAlpha="true" edgeMode="duplicate"/></filter></svg>`;
+    document.body.appendChild(d);
+  }
+  return `url(#${id}) contrast(1.05) saturate(1.08)`;
+}
+// recommended bitrate for a size and frame rate (≈ what phone editors use)
+export function recBitrate(W, H, fps) { return Math.min(60e6, Math.max(3e6, 10e6 * (W * H) / (1920 * 1080) * Math.sqrt(fps / 30))); }
+async function fitEncoder(k0, fps, brMul) {
+  // largest supported size not above P × k0 (encoders usually stop at 4K)
+  for (let k = k0; ; k = k > 1 && k - .25 < 1 ? 1 : k - .25) {
+    const W = Math.round(P.w * k / 2) * 2, H = Math.round(P.h * k / 2) * 2, br = Math.min(80e6, recBitrate(W, H, fps) * brMul);
+    const vc = await pickVideoCodec(W, H, br, fps); if (vc && vc.mux) return { W, H, vc, k, br };
+    if (k <= Math.min(1, k0) || k <= .25) return null;
+  }
+}
+export async function exportVideo(onProgress, opt = {}) {
   if (busyExport) throw new Error('Экспорт уже идёт'); const total = duration(); if (total <= 0) throw new Error('Таймлайн пуст — добавьте видео или фото');
   if (typeof VideoEncoder === 'undefined') throw new Error('Это устройство не поддерживает кодирование видео (WebCodecs). Обновите Android System WebView или Chrome.');
   busyExport = true; stop();
-  const W = P.w, H = P.h, fps = P.fps, vc = await pickVideoCodec(W, H); if (!vc || !vc.mux) { busyExport = false; throw new Error('Нет подходящего видеокодека на этом устройстве'); }
+  const k0 = +opt.k || (+opt.up || 1), fps = +opt.fps || P.fps, fit = await fitEncoder(k0, fps, +opt.brMul || 1); if (!fit) { busyExport = false; throw new Error('Нет подходящего видеокодека на этом устройстве'); }
+  const { W, H, vc, k: realK } = fit; if (opt.onSize) opt.onSize(W, H, realK);
   const audio = await mixAudio(total), ac = audio ? await pickAudioCodec() : null;
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, fastStart: 'in-memory', video: { codec: vc.mux, width: W, height: H, frameRate: fps }, ...(ac ? { audio: { codec: ac.mux, numberOfChannels: 2, sampleRate: 48000 } } : {}) });
   let err = null;
   const venc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => { err = e; } }); venc.configure(vc.c);
   const cv = mkCanvas(W, H), x = ctx2d(cv), frames = Math.ceil(total * fps);
+  const enh = opt.enhance != null ? !!opt.enhance : k0 > 1, smooth = !!opt.smooth, flt = enh ? sharpFilter(realK >= 3 ? 4 : 2) : '';
+  // smooth = frame blending ("optical flow"-like): output frame = mix of this and the next rendered frame
+  const raw = mkCanvas(W, H), rx = ctx2d(raw), nxt = smooth ? mkCanvas(W, H) : null, nx = nxt ? ctx2d(nxt) : null;
+  for (const c of [x, rx, nx]) if (c) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; }
+  const draw = async (cx, time) => { await syncEls(Math.min(time, Math.max(0, total - 1e-3)), true); renderFrame(cx, time, W, H, W / P.w); };
   try {
     for (let f = 0; f < frames; f++) {
       if (err) throw err;
-      const time = f / fps; await syncEls(time, true); renderFrame(x, time, W, H, 1);
+      const time = f / fps;
+      await draw(rx, time); if (smooth) await draw(nx, time + .5 / fps);
+      x.filter = flt || 'none'; x.globalAlpha = 1; x.drawImage(raw, 0, 0);
+      if (smooth) { x.globalAlpha = .5; x.drawImage(nxt, 0, 0); x.globalAlpha = 1; }
+      x.filter = 'none';
       const vf = new VideoFrame(cv, { timestamp: Math.round(time * 1e6), duration: Math.round(1e6 / fps) });
       venc.encode(vf, { keyFrame: f % (fps * 2) === 0 }); vf.close();
       while (venc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 5));
@@ -444,12 +474,52 @@ async function topAct(a) {
   if (a === 'assist') A.openAssistant();
   if (a === 'export') doExport();
 }
-async function doExport() {
+const RES = [[480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '2K'], [2160, '4K'], [4320, '8K']];
+const FPSS = [24, 25, 30, 50, 60];
+let EXP = { res: 1080, fps: 30, smooth: false, enhance: true, br: 1 };
+try { EXP = { ...EXP, ...JSON.parse(localStorage.getItem('ps9_vexp') || '{}') }; } catch { }
+function exportSettings() {
+  return new Promise(res => {
+    const m = document.querySelector('#modal'); m.innerHTML = '';
+    const d = document.createElement('div'); d.className = 'dlg vq';
+    const base = Math.min(P.w, P.h), total = duration();
+    d.innerHTML = `<div class="dh">Экспорт видео</div><div class="db">
+      <div class="vqh"><b>Разрешение</b><span class="vqs r"></span></div>
+      <input type="range" class="rs" min="0" max="${RES.length - 1}" step="1"><div class="vqt">${RES.map(r => `<span>${r[1]}</span>`).join('')}</div>
+      <div class="vqh"><b>Частота кадров</b><span class="vqs f"></span></div>
+      <input type="range" class="fs" min="0" max="${FPSS.length - 1}" step="1"><div class="vqt">${FPSS.map(f => `<span>${f}</span>`).join('')}</div>
+      <label class="vqsw"><span><b>Плавность (оптический поток)</b><small>Дорисовывает промежуточные кадры — движение плавнее при 50–60 fps</small></span><input type="checkbox" class="sm"></label>
+      <label class="vqsw"><span><b>✨ Улучшить качество</b><small>Резкость, контраст и сочный цвет — особенно при апскейле в 2K/4K</small></span><input type="checkbox" class="en"></label>
+      <div class="vqh"><b>Битрейт</b><span class="vqs b"></span></div>
+      <input type="range" class="bs" min="0" max="2" step="1"><div class="vqt"><span>Низкий</span><span>Рекомендуется</span><span>Высокий</span></div>
+      <div class="vqsize"></div>
+      </div><div class="df"><button class="btn cancel">Отмена</button><button class="btn pri ok">Экспорт</button></div>`;
+    m.appendChild(d); m.classList.add('on');
+    const q = c => d.querySelector(c), rs = q('.rs'), fs = q('.fs'), bs = q('.bs');
+    rs.value = Math.max(0, RES.findIndex(r => r[0] === EXP.res)); fs.value = Math.max(0, FPSS.indexOf(EXP.fps)); bs.value = [.5, 1, 2].indexOf(EXP.br) < 0 ? 1 : [.5, 1, 2].indexOf(EXP.br);
+    q('.sm').checked = EXP.smooth; q('.en').checked = EXP.enhance;
+    const upd = () => {
+      const [short, name] = RES[+rs.value], k = short / base, W = Math.round(P.w * k / 2) * 2, H = Math.round(P.h * k / 2) * 2, fps = FPSS[+fs.value], bm = [.5, 1, 2][+bs.value];
+      q('.r').textContent = W + '×' + H + (k > 1.01 ? ' · апскейл ×' + (Math.round(k * 10) / 10) : '');
+      q('.f').textContent = fps >= 50 ? 'Плавное воспроизведение' : fps + ' кадров в секунду';
+      const br = Math.min(80e6, recBitrate(W, H, fps) * bm); q('.b').textContent = (br / 1e6).toFixed(0) + ' Мбит/с';
+      q('.vqsize').textContent = 'Примерный размер файла: ' + Math.max(1, Math.round((br + 160000) * total / 8 / 1048576)) + ' МБ' + (k > 2.01 ? ' · 8K телефон может не потянуть — тогда возьмём максимум' : '');
+      return { res: short, k, fps, smooth: q('.sm').checked, enhance: q('.en').checked, br: bm };
+    };
+    rs.oninput = fs.oninput = bs.oninput = upd; upd();
+    const close = v => { m.classList.remove('on'); m.innerHTML = ''; res(v); };
+    q('.cancel').onclick = () => close(null);
+    q('.ok').onclick = () => { const v = upd(); EXP = { res: v.res, fps: v.fps, smooth: v.smooth, enhance: v.enhance, br: v.br }; localStorage.setItem('ps9_vexp', JSON.stringify(EXP)); close(v); };
+  });
+}
+async function doExport(o) {
+  if (!o) o = await exportSettings(); if (!o) return false;
   try {
-    A.busy('Экспорт видео… 0%');
-    const blob = await exportVideo(p => A.busy('Экспорт видео… ' + Math.round(p * 100) + '%'));
-    A.busy(null); await download(blob, 'PS9-video-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.mp4');
-  } catch (e) { A.busy(null); console.error(e); A.toast('Экспорт не удался: ' + (e.message || e), 7000); }
+    let label = o.k > 1.01 ? 'Апскейл и экспорт' : 'Экспорт видео';
+    A.busy(label + '… 0%');
+    const blob = await exportVideo(p => A.busy(label + '… ' + Math.round(p * 100) + '%'), { k: o.k, fps: o.fps, smooth: o.smooth, enhance: o.enhance, brMul: o.br, onSize: (W, H, k) => { label = 'Экспорт ' + W + '×' + H + ' ' + (o.fps || P.fps) + ' fps'; if (k < o.k - .01) A.toast('Телефон поддерживает максимум ' + W + '×' + H + ' — экспортирую в этом размере', 5000); } });
+    A.busy(null); await download(blob, 'PS9-video-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.mp4'); return true;
+  } catch (e) { A.busy(null); console.error(e); A.toast('Экспорт не удался: ' + (e.message || e), 7000); return false; }
 }
 function fitPreview() {
   const st = ws.querySelector('.vstage'), W = st.clientWidth - 16, H = st.clientHeight - 16; if (W <= 0 || H <= 0) return;
@@ -645,7 +715,11 @@ const agent = {
   async format(a) { setFormat(a.aspect); await showAt(t); return 'Формат ' + P.format; },
   async seek(a) { stop(); await showAt(+a.time || 0); return 'Курсор на ' + fmt(t); },
   async addPhoto() { fromPhoto(); await showAt(t); return 'Фото из фоторедактора добавлено в конец основной дорожки'; },
-  async export() { await doExport(); return 'Экспорт запущен, файл сохранится на устройство'; },
+  async export(a = {}) {
+    const up = [1, 2, 4].includes(+a.upscale) ? +a.upscale : 1, fps = [24, 25, 30, 50, 60].includes(+a.fps) ? +a.fps : P.fps;
+    const ok = await doExport({ k: up, fps, smooth: !!a.smooth || (fps > P.fps), enhance: up > 1 || !!a.enhance, br: 1 });
+    return ok ? 'Экспорт ' + (up > 1 ? 'с апскейлом ×' + up + ' ' : '') + fps + ' fps завершён, файл сохранён на устройство' : 'Экспорт не удался';
+  },
 };
 
 export function initVideo(app) {

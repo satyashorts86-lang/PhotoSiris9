@@ -407,3 +407,17 @@ body.asopen #vws { right: min(400px, 100vw); }
 .mlact button svg { width: 17px; height: 17px; }
 
 .mlact button.on { background: var(--accent, #7c5cff); color: #fff; border-color: transparent; }
+
+/* video export quality */
+.dlg.vq .vqopt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left; background: var(--bg3, #1d1f28); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 8px; font: inherit; cursor: pointer; }
+.dlg.vq .vqopt b { font-size: 15px; } .dlg.vq .vqopt span { font-size: 12px; color: var(--fg2); }
+
+.dlg.vq .vqh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 12px 0 4px; }
+.dlg.vq .vqh b { font-size: 15px; } .dlg.vq .vqs { font-size: 12px; color: var(--fg2); text-align: right; }
+.dlg.vq input[type=range] { width: 100%; accent-color: #22d3ee; }
+.dlg.vq .vqt { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg2); margin-top: 2px; }
+.dlg.vq .vqsw { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 4px; }
+.dlg.vq .vqsw span { display: flex; flex-direction: column; gap: 2px; } .dlg.vq .vqsw small { color: #22d3ee; font-size: 12px; }
+.dlg.vq .vqsw input { width: 22px; height: 22px; accent-color: #22d3ee; flex-shrink: 0; }
+.dlg.vq .vqsize { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); text-align: center; color: var(--fg2); font-size: 13px; }
+.dlg.vq .db { max-height: 70vh; overflow-y: auto; }

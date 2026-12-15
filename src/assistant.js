@@ -28,7 +28,7 @@ function videoTools() {
     { name: 'video_format', description: 'Формат кадра: 9:16 (Reels/TikTok), 16:9 (YouTube), 1:1, 4:5.', input_schema: { type: 'object', properties: { aspect: { type: 'string', enum: ['9:16', '16:9', '1:1', '4:5'] } }, required: ['aspect'] } },
     { name: 'video_seek', description: 'Поставить курсор таймлайна на time секунд.', input_schema: { type: 'object', properties: { time: { type: 'number' } }, required: ['time'] } },
     { name: 'video_add_photo', description: 'Добавить в конец основной дорожки текущее фото из фоторедактора PS9.', input_schema: { type: 'object', properties: {} } },
-    { name: 'video_export', description: 'Экспортировать видео в MP4 и сохранить на устройство. Только если пользователь просит сохранить или экспортировать.', input_schema: { type: 'object', properties: {} } },
+    { name: 'video_export', description: 'Экспортировать видео в MP4 и сохранить на устройство. Только если пользователь просит сохранить или экспортировать. upscale=2 или 4 — улучшить качество (увеличить разрешение и резкость), если пользователь просит апскейл / улучшить качество. fps=60 (или 24/25/30/50) — частота кадров; smooth=true — плавность (дорисовать промежуточные кадры).', input_schema: { type: 'object', properties: { upscale: { type: 'integer', enum: [1, 2, 4] }, fps: { type: 'integer', enum: [24, 25, 30, 50, 60] }, smooth: { type: 'boolean' }, enhance: { type: 'boolean' } } } },
   ];
 }
 function videoSystem() {
@@ -115,7 +115,7 @@ async function exec(name, a) {
       case 'video_format': return { text: await V.format(a) };
       case 'video_seek': return { text: await V.seek(a) };
       case 'video_add_photo': return { text: await V.addPhoto() };
-      case 'video_export': return { text: await V.export() };
+      case 'video_export': return { text: await V.export(a) };
     }
     throw new Error('В видеорежиме этот инструмент недоступен: ' + name);
   }
