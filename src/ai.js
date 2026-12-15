@@ -89,6 +89,27 @@ async function getModelBytes(progress) {
   try { const cache = await caches.open(cacheName); await cache.put(MODEL_URL, new Response(buf)); } catch (e) { }
   return buf;
 }
+// Mask cleanup: fill holes inside the subject (dark clothes often get speckles) and drop small islands in the background.
+export function cleanMask(d, W, H) {
+  const N = W * H, b = new Uint8Array(N); for (let i = 0; i < N; i++) b[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+  // background reachable from the border
+  const reach = new Uint8Array(N), q = new Int32Array(N); let qh = 0, qt = 0;
+  const push = i => { if (!b[i] && !reach[i]) { reach[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); } for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+  while (qh < qt) { const i = q[qh++], x = i % W; if (x > 0) push(i - 1); if (x < W - 1) push(i + 1); if (i >= W) push(i - W); if (i < N - W) push(i + W); }
+  // label connected areas of one kind (subject pixels, or enclosed holes)
+  const lab = new Int32Array(N), sizes = [0]; let L = 0;
+  const label = test => { const first = L + 1; for (let s = 0; s < N; s++) { if (lab[s] || !test(s)) continue; L++; let n = 0; qh = qt = 0; q[qt++] = s; lab[s] = L;
+    while (qh < qt) { const i = q[qh++], x = i % W; n++; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) if (j >= 0 && !lab[j] && test(j)) { lab[j] = L; q[qt++] = j; } }
+    sizes.push(n); } return first; };
+  const subj0 = label(i => b[i] === 1), hole0 = label(i => !b[i] && !reach[i]);
+  let big = 0, area = 0; for (let k = subj0; k < hole0; k++) { big = Math.max(big, sizes[k]); area += sizes[k]; }
+  for (let i = 0; i < N; i++) {
+    const k = lab[i], a = i * 4 + 3; if (!k) continue;
+    if (k < hole0) { if (sizes[k] < big * .02) d[a] = 0; }        // tiny island in the background -> remove
+    else if (sizes[k] < area * .015) d[a] = 255;                 // small hole inside the subject -> fill
+  }
+}
 export async function subjectMask(src, progress) {
   const ort = await import('onnxruntime-web/wasm');
   ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
@@ -102,6 +123,7 @@ export async function subjectMask(src, progress) {
   let mn = 1e9, mx = -1e9; for (const v of o) { if (v < mn) mn = v; if (v > mx) mx = v; }
   const m = mkCanvas(S, S), mc = ctx2d(m), mi = mc.createImageData(S, S);
   for (let i = 0; i < S * S; i++) { mi.data[i * 4 + 3] = (o[i] - mn) / (mx - mn || 1) * 255; }
+  cleanMask(mi.data, S, S);
   mc.putImageData(mi, 0, 0);
   const full = mkCanvas(src.width, src.height), fc = ctx2d(full); fc.imageSmoothingQuality = 'high'; fc.drawImage(m, 0, 0, src.width, src.height);
   return full;

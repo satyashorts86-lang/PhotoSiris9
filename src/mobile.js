@@ -374,10 +374,56 @@ function pText(p) {
 }
 
 // ИИ
+// ---- background behind the person ----
+let bgColorMode = false;
+function subjectLayer() { const d = A.doc; return [...d.layers].reverse().find(l => l.type === 'raster' && l.mask && d.isVisible(l)) || null; }
+async function ensureCutout() {
+  if (subjectLayer()) return subjectLayer();
+  await AX.background({ action: 'remove' }); return subjectLayer();
+}
+function bgLayerBelow(L, name) {
+  const d = A.doc, idx = d.layers.indexOf(L), B = d.addLayer(name, 'raster', idx); B.parent = L.parent; d.active = L.id; return B;
+}
+function bgFromPhoto() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f || !A.doc) return;
+    await commitPending();
+    try {
+      A.busy('Отделяю человека от фона…'); const L = await ensureCutout(); if (!L) throw new Error('Не удалось найти главный объект');
+      A.busy('Ставлю новый фон…');
+      const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+      const d = A.doc, before = A.snapshot(), B = bgLayerBelow(L, 'Фон: ' + f.name.slice(0, 20)), x = B.canvas.getContext('2d');
+      const k = Math.max(d.w / img.naturalWidth, d.h / img.naturalHeight); x.imageSmoothingQuality = 'high';
+      x.drawImage(img, (d.w - img.naturalWidth * k) / 2, (d.h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k); B.touch();
+      URL.revokeObjectURL(img.src); A.commit('Новый фон', before); A.layersChanged(); A.toast('Фон добавлен позади');
+    } catch (e) { A.toast(e.message, 5000); } finally { A.busy(null); renderPanel(); }
+  };
+  inp.click();
+}
+async function bgColor(c) {
+  await commitPending();
+  try { A.busy('Отделяю человека от фона…'); const L = await ensureCutout(); if (!L) throw new Error('Не удалось найти главный объект');
+    const d = A.doc, before = A.snapshot(), B = bgLayerBelow(L, 'Фон ' + c), x = B.canvas.getContext('2d');
+    if (c.startsWith('linear')) { const [a, b] = c.match(/#[0-9a-f]{6}/gi), g = x.createLinearGradient(0, 0, d.w, d.h); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; } else x.fillStyle = c;
+    x.fillRect(0, 0, d.w, d.h); B.touch(); A.commit('Цвет фона', before); A.layersChanged();
+  } catch (e) { A.toast(e.message, 5000); } finally { A.busy(null); }
+}
 function pAI(p) {
+  if (bgColorMode) {
+    const cw = h('<div class="mcolors"></div>');
+    for (const c of ['#ffffff', '#000000', '#f2f2f2', '#ffd6e0', '#cfe8ff', '#d9f7d6', '#fff1b8', '#2b2d42', 'linear #7c5cff #22d3ee', 'linear #ff7a3c #ffd24a', 'linear #0f2027 #2c5364']) {
+      const css = c.startsWith('linear') ? `linear-gradient(135deg, ${c.split(' ')[1]}, ${c.split(' ')[2]})` : c;
+      const b = h(`<button style="background:${css}"></button>`); b.onclick = () => bgColor(c); cw.appendChild(b);
+    }
+    p.appendChild(h('<div class="mhint">Выберите цвет — он встанет позади человека. Повторное нажатие добавит новый слой поверх старого фона.</div>'));
+    p.appendChild(cw);
+  }
   p.appendChild(btnRow([
     ['Помощник', IC.spark, () => A.openAssistant(), true],
     ['Убрать фон', I('<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><circle cx="12" cy="10" r="3"/><path d="M7 19c1-3 3-4 5-4s4 1 5 4"/>'), () => oneShot('Удаление фона', () => AX.background({ action: 'remove' }))],
+    ['Фон из фото', I('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-6-6-9 8"/>'), () => bgFromPhoto()],
+    ['Цвет фона', I('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/>'), () => { bgColorMode = !bgColorMode; renderPanel(); }],
     ['Белый фон', I('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="10" r="3"/>'), () => oneShot('Белый фон', () => AX.background({ action: 'color', color: '#ffffff' }))],
     ['Размыть фон', IC.fx, () => oneShot('Размытие фона', () => AX.background({ action: 'blur' }))],
     ['Улучшить', IC.magic, () => oneShot('Улучшение', () => AX.retouch({ kind: 'enhance' }))],
