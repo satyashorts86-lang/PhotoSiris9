@@ -304,3 +304,19 @@ body.mui.mnodoc #mbot, body.mui.mnodoc #mtop .dd, body.mui.asopen #mbot { displa
 .accrow .ava.ini { width: 56px !important; height: 56px !important; font-size: 24px; }
 .accrow .nm { font-size: 16px; font-weight: 700; }
 .gbtn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 44px; background: #fff !important; color: #1f1f1f !important; border-radius: 10px; font-weight: 600; font-size: 14px; }
+
+/* ---------- cloud projects ---------- */
+.dlg.cloudp { width: min(760px, 96vw); }
+.dlg.cloudp .db { max-height: min(64vh, 620px); overflow-y: auto; }
+.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.cempty, .cgrid .err { grid-column: 1 / -1; padding: 20px 4px; line-height: 1.5; }
+.cgrid .err { color: #ff6b6b; }
+.cproj { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+.cproj .cimg { aspect-ratio: 4 / 3; background: var(--bg3) center / contain no-repeat; cursor: pointer; }
+.cproj .cinfo { padding: 8px 10px 10px; cursor: pointer; font-size: 12px; }
+.cproj .cn { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
+.cproj .cn input { width: 100%; }
+.cproj .cact { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.cproj .cact button { border: 0; border-radius: 8px; background: rgba(0,0,0,.55); color: #fff; height: 28px; min-width: 28px; padding: 0 7px; cursor: pointer; font-size: 13px; }
+.cproj .cact .sure { background: #e5484d; }
+@media (max-width: 600px) { .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }

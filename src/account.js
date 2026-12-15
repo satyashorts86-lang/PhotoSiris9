@@ -1,8 +1,8 @@
 // PhotoSiris9 — Google sign-in through Supabase Auth (the same account system as the SiriS player)
 // Browser: redirect back to the page. Android: system browser + deep link com.photosiris9.app://auth.
 // Windows: system browser + a one-time local page at http://127.0.0.1:53682/auth handled by the desktop shell.
-const SB = 'https://ilfeuldlqjnjmmueukpe.supabase.co';
-const KEY = 'sb_publishable_c2GADXRcomrpE8po46opcQ_g5CBkqMZ';
+export const SB = 'https://ilfeuldlqjnjmmueukpe.supabase.co';
+export const KEY = 'sb_publishable_c2GADXRcomrpE8po46opcQ_g5CBkqMZ';
 const LS = 'ps9_session';
 const APP_REDIRECT = 'com.photosiris9.app://auth';
 let A, session = null, listeners = [];
@@ -75,13 +75,14 @@ export function accountDialog() {
   const m = document.querySelector('#modal'); m.innerHTML = ''; const u = user();
   const t = document.createElement('template');
   t.innerHTML = `<div class="dlg acc"><div class="dh">Аккаунт</div><div class="db">${u
-    ? `<div class="accrow">${avatarHtml(u, 56)}<div><div class="nm">${esc(u.name)}</div><div class="muted">${esc(u.email)}</div></div></div><p class="muted">Это тот же аккаунт, что и в SiriS.</p>`
-    : `<p>Войдите через Google — тем же аккаунтом, что и в плеере SiriS.</p><button class="btn gbtn">${GOOGLE}<span>Войти через Google</span></button>`}
-  </div><div class="df">${u ? '<button class="btn out">Выйти</button><span style="flex:1"></span>' : ''}<button class="btn pri cls">Закрыть</button></div></div>`;
+    ? `<div class="accrow">${avatarHtml(u, 56)}<div><div class="nm">${esc(u.name)}</div><div class="muted">${esc(u.email)}</div></div></div><p class="muted">Проекты, сохранённые в облако, доступны на телефоне и компьютере под этим аккаунтом.</p>`
+    : `<p>Войдите через Google, чтобы сохранять проекты в облако и открывать их на любом устройстве.</p><button class="btn gbtn">${GOOGLE}<span>Войти через Google</span></button>`}
+  </div><div class="df">${u ? '<button class="btn out">Выйти</button><span style="flex:1"></span><button class="btn prj">Мои проекты ☁</button>' : ''}<button class="btn pri cls">Закрыть</button></div></div>`;
   const d = t.content.firstChild, close = () => { m.classList.remove('on'); m.innerHTML = ''; };
   d.querySelector('.cls').onclick = close;
   const g = d.querySelector('.gbtn'); if (g) g.onclick = () => { close(); signIn(); };
   const o = d.querySelector('.out'); if (o) o.onclick = () => { close(); signOut(); };
+  const pj = d.querySelector('.prj'); if (pj) pj.onclick = () => { close(); A.cloud.projects(); };
   m.appendChild(d); m.classList.add('on');
 }
 

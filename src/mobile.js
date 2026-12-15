@@ -185,6 +185,8 @@ async function exp(fmt, q) {
 function saveSheet() {
   if (!A.doc) return;
   sheet('Сохранить и поделиться', [
+    ['В облако ☁ (мой аккаунт)', () => A.cloud.save(), A.account.user() ? 'Откроется на телефоне и компьютере' : 'Нужен вход через Google'],
+    '-',
     ['JPG — высокое качество', () => exp('jpg', .95), 'Для галереи и соцсетей'],
     ['PNG — без потерь', () => exp('png'), 'С прозрачностью'],
     ['WEBP — маленький файл', () => exp('webp', .9)],
@@ -197,6 +199,7 @@ function moreSheet() {
   const u = A.account.user();
   sheet('PhotoSiris9', [
     u ? ['Аккаунт: ' + u.name, () => A.account.dialog(), u.email] : ['Войти через Google', () => A.account.signIn(), 'Тот же аккаунт, что в SiriS'],
+    ['Мои проекты ☁', () => A.cloud.projects(), 'Проекты из облака'],
     '-',
     ['Открыть другое фото', () => $('#fileIn').click()],
     ['Новый холст', () => cmd('new')],
