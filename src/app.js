@@ -10,6 +10,8 @@ import { initMobile } from './mobile.js';
 import { initAccount } from './account.js';
 import { initCloud } from './cloud.js';
 import { initVideo } from './video.js';
+import { initTG } from './tg.js';
+initTG();
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), vctx = view.getContext('2d');

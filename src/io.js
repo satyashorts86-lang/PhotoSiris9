@@ -185,6 +185,7 @@ function encodeBMP(im) {
   return b;
 }
 export async function download(blob, name) {
+  { const { tg, tgSend } = await import('./tg.js'); if (tg()) { try { await tgSend(blob, name); } catch (e) { window.PS9 && window.PS9.toast('Не удалось отправить: ' + e.message, 6000); } return; } }
   const C = window.Capacitor;
   if (C && C.isNativePlatform && C.isNativePlatform()) {
     try {
