@@ -34,16 +34,49 @@ export async function contentAwareFill(layerCv, maskCv, progress) {
   return true;
 }
 
-// --- upscale (classic, on device): stepwise high-quality resample + detail recovery ---
-export function upscale(src, factor, detail = 60) {
-  let cur = src;
+// --- upscale (classic, on device): light denoise -> stepwise high-quality resample with detail recovery
+//     -> edge-preserving clean-up of halos -> optional "enhance" (levels, colour, micro-contrast) ---
+export const UPSCALE_MAX_PX = () => { const C = window.Capacitor; return (C && C.isNativePlatform && C.isNativePlatform()) ? 40e6 : 100e6; };
+export function upscale(src, factor, detail = 60, enhance = false) {
+  // clean JPEG/sensor noise first, otherwise sharpening multiplies it
+  let cur = surfaceBlur(src, 1, 10);
   let f = factor;
   while (f > 1.001) {
     const k = Math.min(2, f), n = mkCanvas(Math.round(cur.width * k), Math.round(cur.height * k)), c = ctx2d(n);
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(cur, 0, 0, n.width, n.height);
     cur = unsharp(n, detail, 1.2 * k, 1); f /= k;
   }
-  return surfaceBlur(cur, 1.5, 6);
+  cur = surfaceBlur(cur, 1.5, 6);
+  if (enhance) {
+    const x = ctx2d(cur), im = x.getImageData(0, 0, cur.width, cur.height);
+    autoLevels(im.data); ADJ.vibrance.fn(im.data, { v: 18, s: 0 }); ADJ.shadowsHighlights.fn(im.data, { sh: 10, hi: 6 });
+    x.putImageData(im, 0, 0);
+    cur = unsharp(cur, 35, 0.8, 2);
+  }
+  return cur;
+}
+
+// --- enhance quality (same size): denoise -> supersample with detail recovery -> colour/levels -> back to
+//     the original size -> final micro-sharpening. level 2 = мягко, 4 = сильно ---
+export function enhanceQuality(src, level = 2) {
+  const w = src.width, h = src.height, strong = level >= 4;
+  const k = Math.max(1, Math.min(strong ? 4 : 2, Math.sqrt((UPSCALE_MAX_PX() / 2) / (w * h))));
+  // 1) edge-preserving denoise (JPEG blocks, sensor grain) — so sharpening below has nothing bad to amplify
+  let cur = surfaceBlur(src, strong ? 2.5 : 1.5, strong ? 22 : 14);
+  // 2) supersample: work at k× size, recover edges there (threshold ignores remaining grain)
+  let f = k;
+  while (f > 1.05) {
+    const s = Math.min(2, f), n = mkCanvas(Math.round(cur.width * s), Math.round(cur.height * s)), c = ctx2d(n);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(cur, 0, 0, n.width, n.height);
+    cur = unsharp(n, strong ? 60 : 40, 1.5 * s, 5); f /= s;
+  }
+  // 3) back to the original size (averaging removes halos/aliasing), gentle colour and light balance
+  const o = mkCanvas(w, h), ox = ctx2d(o); ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high'; ox.drawImage(cur, 0, 0, w, h);
+  const im = ox.getImageData(0, 0, w, h);
+  autoLevels(im.data); ADJ.vibrance.fn(im.data, { v: strong ? 18 : 10, s: 0 }); ADJ.shadowsHighlights.fn(im.data, { sh: strong ? 14 : 8, hi: strong ? 8 : 5 });
+  ox.putImageData(im, 0, 0);
+  // 4) fine micro-contrast, only on real edges
+  return unsharp(o, strong ? 45 : 30, 0.9, 4);
 }
 
 // --- restore old photo ---

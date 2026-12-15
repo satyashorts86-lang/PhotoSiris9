@@ -7,7 +7,7 @@ import { FX, fxDefaults, gblur } from './fx.js';
 import { renderText, renderShape, textBox, fontCss, pathToCanvasPath, shapePath } from './render.js';
 import { exportImage, download, saveProject, fileToCanvas, kvGet, kvSet, maskToAlpha } from './io.js';
 import { showReport, action as logAction } from './report.js';
-import { contentAwareFill, subjectMask, upscale, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken, imgSource } from './ai.js';
+import { contentAwareFill, subjectMask, upscale, UPSCALE_MAX_PX, enhanceQuality, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken, imgSource } from './ai.js';
 
 let A; const $ = s => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -846,17 +846,24 @@ function genDialog(mode) {
     });
   }, { okText: mode === 'gen' ? 'Создать' : 'Сгенерировать' });
 }
+// upscale the whole document by k (layers, masks, text, shapes, selection); returns the real factor used
+function upscaleDoc(k, det = 70, enhance = true) {
+  const d = A.doc, max = UPSCALE_MAX_PX(), lim = Math.sqrt(max / (d.w * d.h));
+  const kk = Math.min(k, lim); if (kk <= 1.01) throw new Error(`Фото уже большое (${d.w}×${d.h}) — дальше увеличивать не хватит памяти устройства`);
+  const W = Math.round(d.w * kk), Hh = Math.round(d.h * kk);
+  for (const L of d.layers) { if (L.type === 'raster') { const u = upscale(L.canvas, kk, det, enhance), n = mkCanvas(W, Hh); ctx2d(n).drawImage(u, 0, 0, W, Hh); L.canvas = n; } else { const n = mkCanvas(W, Hh), x = ctx2d(n); x.imageSmoothingQuality = 'high'; x.drawImage(L.canvas, 0, 0, W, Hh); L.canvas = n; } if (L.mask) { const n = mkCanvas(W, Hh); ctx2d(n).drawImage(L.mask, 0, 0, W, Hh); L.mask = n; } if (L.text) { L.text.x *= kk; L.text.y *= kk; L.text.size *= kk; } if (L.shape) { L.shape.x *= kk; L.shape.y *= kk; L.shape.w *= kk; L.shape.h *= kk; L.shape.sw *= kk; } L.smart = null; L.touch(); }
+  if (d.sel) { const n = mkCanvas(W, Hh); ctx2d(n).drawImage(d.sel, 0, 0, W, Hh); d.sel = n; }
+  d.w = W; d.h = Hh; selChanged(d);
+  return { k: kk, W, H: Hh, capped: kk < k - 0.01 };
+}
+function upscaleMsg(r, k0) { return `Увеличено ×${Math.round(r.k * 10) / 10}: ${r.W}×${r.H}` + (r.capped ? ` (×${k0} не поместится в память устройства — сделал максимум)` : ''); }
 function upscaleDialog() {
   const d = A.doc;
-  dialog('Увеличение разрешения', `<div class="drow"><label>Масштаб</label><select class="s"><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="4k">До 4K (3840 по длинной стороне)</option><option value="8k">До 8K (7680 по длинной стороне)</option></select></div><div class="drow"><label>Детализация</label><input type="range" class="dt" min="0" max="150" value="70"></div><p class="muted">Сейчас: ${d.w}×${d.h}. Обработка на устройстве: ступенчатая интерполяция, восстановление деталей и шумоподавление.</p>`, dd => {
-    const s = dd.querySelector('.s').value, long = Math.max(d.w, d.h), k = s === '4k' ? 3840 / long : s === '8k' ? 7680 / long : +s, det = +dd.querySelector('.dt').value;
+  dialog('Увеличение разрешения', `<div class="drow"><label>Масштаб</label><select class="s"><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="4k">До 4K (3840 по длинной стороне)</option><option value="8k">До 8K (7680 по длинной стороне)</option></select></div><div class="drow"><label>Детализация</label><input type="range" class="dt" min="0" max="150" value="70"></div><label class="drow"><input type="checkbox" class="en" checked> Улучшить качество (шум, резкость, цвет)</label><p class="muted">Сейчас: ${d.w}×${d.h}. Обработка на устройстве, без интернета.</p>`, dd => {
+    const s = dd.querySelector('.s').value, long = Math.max(d.w, d.h), k = s === '4k' ? 3840 / long : s === '8k' ? 7680 / long : +s, det = +dd.querySelector('.dt').value, en = dd.querySelector('.en').checked;
     if (k <= 1) { A.toast('Изображение уже больше этого размера'); return false; }
     const before = A.snapshot();
-    aiRun('Увеличение разрешения', async () => {
-      const W = Math.round(d.w * k), Hh = Math.round(d.h * k);
-      for (const L of d.layers) { if (L.type === 'raster') { const u = upscale(L.canvas, k, det), n = mkCanvas(W, Hh); ctx2d(n).drawImage(u, 0, 0, W, Hh); L.canvas = n; } else { const n = mkCanvas(W, Hh); ctx2d(n).drawImage(L.canvas, 0, 0, W, Hh); L.canvas = n; } if (L.mask) { const n = mkCanvas(W, Hh); ctx2d(n).drawImage(L.mask, 0, 0, W, Hh); L.mask = n; } if (L.text) { L.text.x *= k; L.text.y *= k; L.text.size *= k; } if (L.shape) { L.shape.x *= k; L.shape.y *= k; L.shape.w *= k; L.shape.h *= k; L.shape.sw *= k; } L.smart = null; L.touch(); }
-      if (d.sel) { const n = mkCanvas(W, Hh); ctx2d(n).drawImage(d.sel, 0, 0, W, Hh); d.sel = n; } d.w = W; d.h = Hh; selChanged(d); A.commit('Увеличение разрешения', before); A.fit();
-    });
+    aiRun('Увеличение разрешения', async () => { const r = upscaleDoc(k, det, en); A.commit('Увеличение разрешения ×' + (Math.round(r.k * 10) / 10), before); A.fit(); A.toast(upscaleMsg(r, Math.round(k * 10) / 10), 4000); });
   });
 }
 export function contextMenu(e) {
@@ -945,6 +952,8 @@ export function cmd(c) {
     case 'aiFill': return genDialog('fill'); case 'aiClothes': return genDialog('clothes'); case 'aiFace': return genDialog('face'); case 'aiGenerate': return genDialog('gen');
     case 'aiRemoveBg': return removeBg(null); case 'aiReplaceBg': return replaceBgDialog();
     case 'aiEnhance': return pixelOp('Улучшение фото', o => autoEnhance(o));
+    case 'aiQuality2': return pixelOp('Улучшение качества ×2', o => enhanceQuality(o, 2));
+    case 'aiQuality4': return pixelOp('Улучшение качества ×4', o => enhanceQuality(o, 4));
     case 'aiUpscale': return upscaleDialog();
     case 'aiRestore': return liveDialogRestore();
     case 'aiSkin': return liveSimple('Ретушь кожи', [['a', 'Сила сглаживания', 0, 100, 55]], (o, p) => skinSmooth(o, p.a));
@@ -1020,7 +1029,7 @@ const MENUS = [
     ['Модификация', [['Граница…', () => cmd('border')], ['Сгладить…', () => cmd('smoothSel')], ['Расширить…', () => cmd('expand')], ['Сжать…', () => cmd('contract')], ['Растушевать…', () => cmd('feather'), 'Shift+F6']]], ['Смежные пиксели', () => cmd('grow')], ['Подобные оттенки', () => cmd('similar')], '-', ['Быстрая маска', () => cmd('quickMask'), 'Q'], ['Сохранить выделение', () => cmd('saveSel')], ['Загрузить выделение', () => cmd('loadSel')]]],
   ['Фильтр', () => { const g = {}; for (const k in FX) (g[FX[k].g] = g[FX[k].g] || []).push([FX[k].ru + '…', () => cmd('fx:' + k)]);
     return [['Последний фильтр', () => cmd('lastFilter'), 'Ctrl+Alt+F'], '-', ['Фильтр Camera Raw…', () => cmd('adj:cameraRaw'), 'Ctrl+Shift+A'], ['Пластика…', () => cmd('liquify'), 'Ctrl+Shift+X'], '-', ...Object.entries(g).map(([n, it]) => [n, it])]; }],
-  ['ИИ', [['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Помощник ИИ…', () => A.openAssistant && A.openAssistant()], ['Настройки ИИ…', () => cmd('aiSettings')]]],
+  ['ИИ', [['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Улучшить качество ×2', () => cmd('aiQuality2')], ['Улучшить качество ×4', () => cmd('aiQuality4')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Помощник ИИ…', () => A.openAssistant && A.openAssistant()], ['Настройки ИИ…', () => cmd('aiSettings')]]],
   ['Просмотр', [['Увеличить', () => cmd('zoomIn'), 'Ctrl++'], ['Уменьшить', () => cmd('zoomOut'), 'Ctrl+−'], ['Показать во весь экран', () => cmd('zoomFit'), 'Ctrl+0'], ['100%', () => cmd('zoom100'), 'Ctrl+1'], '-', ['Линейки', () => cmd('rulers'), 'Ctrl+R', () => A.view.rulers], ['Сетка', () => cmd('grid'), "Ctrl+'", () => A.view.grid], ['Шаг сетки…', () => cmd('gridSize')], ['Направляющие', () => cmd('guides'), 'Ctrl+;', () => A.view.guides], ['Новая направляющая…', () => cmd('newGuide')], ['Удалить направляющие', () => cmd('clearGuides')], ['Привязка', () => cmd('snap'), 'Shift+Ctrl+;', () => A.view.snap], ['Края выделения', () => cmd('edges'), 'Ctrl+H', () => A.view.edges], '-', ['Цветопроба CMYK', () => cmd('proof'), 'Ctrl+Y', () => A.view.proof], ['Полноэкранный режим', () => cmd('fullscreen'), 'F11']]],
   ['Окно', () => [...PANEL_DEFS.map(([id, n]) => [n, () => { const s = layoutState(); s.hidden[id] = !s.hidden[id]; s.collapsed[id] = false; saveLayout(s); buildDock(); refreshPanels(); }, null, () => !layoutState().hidden[id]]), '-', ['Мобильный интерфейс', () => A.setMobileUI && A.setMobileUI(true)], ['Сбросить рабочую среду', () => cmd('resetLayout')], ['Шрифт интерфейса…', () => cmd('uiFont')], ['Добавить шрифт для текста…', () => cmd('loadFont')], ['Тёмная / светлая тема', () => cmd('theme')]]],
   ['Справка', [['Отчёт об ошибках…', () => showReport(download)], '-', ['Горячие клавиши', () => cmd('shortcuts')], ['О программе PhotoSiris9', () => cmd('about')]]],
@@ -1078,7 +1087,7 @@ export function shortcut(e) {
 // Every function returns a short Russian result string or throws Error with a reason the model can read.
 const AX_CMDS = {
   undo: 'Отменить последнее действие', redo: 'Повторить', autoTone: 'Автотон', autoContrast: 'Автоконтраст', autoColor: 'Автоцвет',
-  aiEnhance: 'Улучшить фото (авто, ИИ на устройстве)', flipH: 'Отразить холст по горизонтали', flipV: 'Отразить холст по вертикали',
+  aiEnhance: 'Улучшить фото (авто, ИИ на устройстве)', aiQuality2: 'Улучшить качество ×2 (размер не меняется)', aiQuality4: 'Улучшить качество ×4 (сильнее, размер не меняется)', flipH: 'Отразить холст по горизонтали', flipV: 'Отразить холст по вертикали',
   rot90: 'Повернуть холст на 90° по часовой', rot270: 'Повернуть холст на 90° против часовой', rot180: 'Повернуть холст на 180°',
   cropSel: 'Кадрировать по выделению', trim: 'Обрезать прозрачные края', newLayer: 'Новый пустой слой', dupLayer: 'Дублировать активный слой',
   delLayer: 'Удалить активный слой', mergeDown: 'Объединить с нижним', mergeVisible: 'Объединить видимые', flatten: 'Свести изображение',
@@ -1194,6 +1203,12 @@ export const AX = {
     try { const r = kind === 'skin' ? skinSmooth(o, a) : kind === 'enhance' ? autoEnhance(o) : restorePhoto(o, { denoise: a, sharp: 80, color: true }); T.set(withSel(o, await r)); } finally { A.busy(null); }
     A.commit('Помощник: ' + names[kind], before); return names[kind] + ' выполнено';
   },
+  async enhanceQuality({ level = 2, layer_id }) {
+    const L = +level >= 4 ? 4 : 2, T = axTarget(layer_id), before = A.snapshot(), o = cloneCanvas(T.get());
+    A.busy('Улучшаю качество ×' + L + '…'); await new Promise(r => setTimeout(r, 40));
+    try { T.set(withSel(o, enhanceQuality(o, L))); } finally { A.busy(null); }
+    A.commit('Улучшение качества ×' + L, before); return 'Качество улучшено ×' + L + ' (размер не менялся)';
+  },
   async removeObject() {
     const d = axDoc(); if (!d.sel) throw new Error('Сначала выделите объект (select)');
     const T = axTarget(), before = A.snapshot(), m = mkCanvas(d.w, d.h), mx = ctx2d(m);
@@ -1284,6 +1299,12 @@ export const AX = {
     const rs = cv => { const n = mkCanvas(W, H), x = ctx2d(n); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, W, H); return n; };
     for (const L of d.layers) { L.canvas = rs(L.canvas); if (L.mask) L.mask = rs(L.mask); if (L.text) { L.text.x *= sx; L.text.y *= sy; L.text.size *= sy; } if (L.shape) { L.shape.x *= sx; L.shape.y *= sy; L.shape.w *= sx; L.shape.h *= sy; L.shape.sw *= sy; } if (L.smart) { const t = L.smart.t; t.cx *= sx; t.cy *= sy; t.sx *= sx; t.sy *= sy; } L.touch(); }
     if (d.sel) d.sel = rs(d.sel); d.w = W; d.h = H; selChanged(d); A.commit('Помощник: размер изображения', before); A.fit(); return `Размер изображения ${W}×${H}`;
+  },
+  async upscale({ factor = 2, enhance = true, detail = 70 }) {
+    const d = axDoc(), k = Math.max(1.1, Math.min(4, +factor || 2)), before = A.snapshot();
+    A.busy('Улучшаю фото ×' + k + '…'); await new Promise(r => setTimeout(r, 40));
+    try { const r = upscaleDoc(k, detail, enhance !== false); A.commit('Улучшение ×' + (Math.round(r.k * 10) / 10), before); A.fit(); A.layersChanged && A.layersChanged(); return upscaleMsg(r, k); }
+    finally { A.busy(null); }
   },
   async fill({ color = '#000000', new_layer = false, opacity = 100 }) {
     const d = axDoc(), before = A.snapshot(); let L;

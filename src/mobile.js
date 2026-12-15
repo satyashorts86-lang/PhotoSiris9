@@ -304,6 +304,8 @@ function pHeal(p) {
     ['Кожа', I('<circle cx="12" cy="9" r="5"/><path d="M5 21c1-4 4-6 7-6s6 2 7 6"/>'), () => oneShot('Ретушь кожи', () => AX.retouch({ kind: 'skin', amount: 55 }))],
     ['Улучшить', IC.magic, () => oneShot('Улучшение', () => AX.retouch({ kind: 'enhance' }))],
     ['Восстановить', IC.rotate, () => oneShot('Восстановление', () => AX.retouch({ kind: 'restore', amount: 40 }))],
+    ['Улучшить ×2', IC.magic, () => oneShot('Улучшение ×2', async () => A.toast(await AX.enhanceQuality({ level: 2 }), 3000))],
+    ['Улучшить ×4', IC.magic, () => oneShot('Улучшение ×4', async () => A.toast(await AX.enhanceQuality({ level: 4 }), 3000))],
   ]));
   if (['spot', 'blur', 'dodge', 'burn'].includes(tool)) {
     p.appendChild(slider('Размер кисти', 4, 400, A.opts.size, v => { A.opts.size = v; A.saveOpts(); }));
@@ -509,7 +511,9 @@ function pAI(p) {
     ['Белый фон', I('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="10" r="3"/>'), () => oneShot('Белый фон', () => AX.background({ action: 'color', color: '#ffffff' }))],
     ['Размыть фон', IC.fx, () => oneShot('Размытие фона', () => AX.background({ action: 'blur' }))],
     ['Улучшить', IC.magic, () => oneShot('Улучшение', () => AX.retouch({ kind: 'enhance' }))],
-    ['Увеличить ×2', I('<path d="M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7"/>'), () => cmd('aiUpscale')],
+    ['Улучшить ×2', IC.magic, () => oneShot('Улучшение ×2', async () => A.toast(await AX.enhanceQuality({ level: 2 }), 3000))],
+    ['Улучшить ×4', IC.magic, () => oneShot('Улучшение ×4', async () => A.toast(await AX.enhanceQuality({ level: 4 }), 3000))],
+    ['Увеличить размер', I('<path d="M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7"/>'), () => cmd('aiUpscale')],
     ['Создать по тексту', IC.text, () => cmd('aiGenerate')],
   ]));
   p.appendChild(h('<div class="mhint">Помощник выполнит любой запрос словами: «убери провода», «сделай небо синее», «добавь надпись».</div>'));

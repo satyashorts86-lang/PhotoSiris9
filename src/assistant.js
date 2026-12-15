@@ -69,6 +69,8 @@ function tools() {
       input_schema: { type: 'object', properties: { layer_id: { type: 'integer' }, opacity: { type: 'number' }, blend: { type: 'string', enum: Object.keys(AX.BLEND_RU) }, visible: { type: 'boolean' }, name: { type: 'string' }, active: { type: 'boolean' }, style: { type: 'object' } } } },
     { name: 'crop', description: 'Кадрировать изображение по рамке (в процентах).', input_schema: { type: 'object', properties: { x: P, y: P, w: P, h: P }, required: ['x', 'y', 'w', 'h'] } },
     { name: 'resize', description: 'Изменить размер изображения в пикселях (можно указать только ширину или только высоту).', input_schema: { type: 'object', properties: { width: { type: 'integer' }, height: { type: 'integer' } } } },
+    { name: 'enhance_quality', description: 'Улучшить качество фото БЕЗ изменения размера: убрать шум, вернуть детали и резкость, выровнять цвет. level 2 — мягко («улучши в 2 раза»), 4 — сильно («улучши в 4 раза»). Это основной инструмент для просьб «улучши фото/качество».', input_schema: { type: 'object', properties: { level: { type: 'integer', enum: [2, 4] }, layer_id: { type: 'integer' } }, required: ['level'] } },
+    { name: 'upscale', description: 'Увеличить размер (разрешение) фото в 2–4 раза — только если просят именно увеличить размер/разрешение/пиксели (апскейл на устройстве: шумоподавление, восстановление деталей, резкость, цвет). Для «улучши фото» используй enhance_quality.', input_schema: { type: 'object', properties: { factor: { type: 'number', description: 'во сколько раз, 2 или 4 (от 1.1 до 4)' }, enhance: { type: 'boolean', description: 'дополнительно улучшить цвет и резкость, по умолчанию true' } }, required: ['factor'] } },
     { name: 'fill', description: 'Залить выделение (или весь слой) цветом.', input_schema: { type: 'object', properties: { color: { type: 'string' }, new_layer: { type: 'boolean' }, opacity: { type: 'number' } }, required: ['color'] } },
     { name: 'command', description: 'Выполнить команду редактора: ' + Object.entries(AX.CMDS).map(([k, v]) => `${k} (${v})`).join('; '),
       input_schema: { type: 'object', properties: { name: { type: 'string', enum: Object.keys(AX.CMDS) } }, required: ['name'] } },
@@ -136,12 +138,14 @@ async function exec(name, a) {
     case 'layer': return { text: await AX.layer(a) };
     case 'crop': return { text: await AX.crop(a) };
     case 'resize': return { text: await AX.resize(a) };
+    case 'enhance_quality': return { text: await AX.enhanceQuality(a) };
+    case 'upscale': return { text: await AX.upscale(a) };
     case 'fill': return { text: await AX.fill(a) };
     case 'command': return { text: await AX.command(a) };
   }
   throw new Error('Неизвестный инструмент ' + name);
 }
-const STEP_RU = { generate_image: 'Рисую картинку', video_state: 'Смотрю таймлайн', video_edit: 'Монтаж', video_add_text: 'Текст на видео', video_format: 'Формат кадра', video_seek: 'Перемотка', video_add_photo: 'Фото в видео', video_export: 'Экспорт видео', look: 'Смотрю на результат', get_state: 'Проверяю слои', new_document: 'Новый документ', select: 'Выделение', adjust: 'Коррекция', filter: 'Фильтр', retouch: 'Ретушь', remove_object: 'Удаление объекта', generative_fill: 'Генеративная заливка', background: 'Фон', add_text: 'Текст', edit_text: 'Правка текста', layer: 'Слой', crop: 'Кадрирование', resize: 'Размер', fill: 'Заливка', command: 'Команда' };
+const STEP_RU = { generate_image: 'Рисую картинку', video_state: 'Смотрю таймлайн', upscale: 'Увеличиваю фото', enhance_quality: 'Улучшаю качество', video_edit: 'Монтаж', video_add_text: 'Текст на видео', video_format: 'Формат кадра', video_seek: 'Перемотка', video_add_photo: 'Фото в видео', video_export: 'Экспорт видео', look: 'Смотрю на результат', get_state: 'Проверяю слои', new_document: 'Новый документ', select: 'Выделение', adjust: 'Коррекция', filter: 'Фильтр', retouch: 'Ретушь', remove_object: 'Удаление объекта', generative_fill: 'Генеративная заливка', background: 'Фон', add_text: 'Текст', edit_text: 'Правка текста', layer: 'Слой', crop: 'Кадрирование', resize: 'Размер', fill: 'Заливка', command: 'Команда' };
 function stepLabel(name, a) {
   a = a || {}; let x = STEP_RU[name] || name;
   if (name === 'adjust' && AX.ADJ[a.kind]) x += ': ' + AX.ADJ[a.kind].ru; else if (name === 'filter' && AX.FX[a.kind]) x += ': ' + AX.FX[a.kind].ru;
