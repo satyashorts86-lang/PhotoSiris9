@@ -6,19 +6,77 @@
   "main": "main.js",
   "author": "PhotoSiris9",
   "license": "UNLICENSED",
-  "scripts": { "start": "electron .", "dist": "electron-builder --win --publish never" },
-  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
   "build": {
     "appId": "com.photosiris9.app",
     "productName": "PhotoSiris9",
-    "directories": { "output": "release" },
-    "files": ["main.js", "preload.js", "app/**/*"],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }], "icon": "build/icon.png", "artifactName": "PhotoSiris9-${version}-${arch}-${target}.${ext}" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "PhotoSiris9" },
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "PhotoSiris9",
+      "artifactName": "PhotoSiris9-${version}-${arch}-nsis.${ext}"
+    },
     "fileAssociations": [
-      { "ext": "ps9", "name": "Проект PhotoSiris9", "role": "Editor" },
-      { "ext": "psd", "name": "Документ Photoshop", "role": "Editor" },
-      { "ext": ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], "name": "Изображение", "role": "Editor" }
-    ]
+      {
+        "ext": "ps9",
+        "name": "Проект PhotoSiris9",
+        "role": "Editor"
+      },
+      {
+        "ext": "psd",
+        "name": "Документ Photoshop",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "gif"
+        ],
+        "name": "Изображение",
+        "role": "Editor"
+      }
+    ],
+    "portable": {
+      "artifactName": "PhotoSiris9-${version}-${arch}-portable.${ext}"
+    }
   }
 }
