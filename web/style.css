@@ -370,3 +370,10 @@ body.asopen #vws { right: min(400px, 100vw); }
 #vws .vempty .btn { justify-self: center; padding: 10px 18px; }
 #vws .vsel { position: absolute; display: none; border: 2px dashed #ffd24a; background: rgba(255,210,74,.15); border-radius: 6px; pointer-events: none; }
 #vws .mtext .mok[disabled] { opacity: .45; }
+
+/* dialogs on phones: label above field, nothing wider than the dialog */
+.dlg .db { overflow-x: hidden; }
+.drow select { min-width: 0; max-width: 100%; }
+.mui .dlg .drow { flex-wrap: wrap; }
+.mui .dlg .drow > label { min-width: 0; width: 100%; }
+.mui .dlg .drow > input[type=text], .mui .dlg .drow > input[type=password], .mui .dlg .drow > select, .mui .dlg .drow > textarea { flex: 1 1 100%; min-width: 0; width: 100%; }

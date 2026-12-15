@@ -368,6 +368,8 @@ function settings(reason) {
       <div class="drow"><label>Ключ</label><input type="password" class="ok2" placeholder="пусто — ключ Hugging Face"></div>
       <div class="drow"><label>Модель</label><input type="text" class="om"></div>
     </div>
+    <div class="drow"><label>Генератор картинок</label><select class="ig"><option value="auto">Авто (что доступно, иначе бесплатный)</option><option value="free">Бесплатный (без ключа)</option><option value="openai">ChatGPT (OpenAI, платно)</option><option value="hf">Hugging Face</option></select></div>
+    <p class="muted">Чем помощник рисует новые картинки и фоны. «Бесплатный» работает без ключа, но медленнее. Для ChatGPT нужен ключ OpenAI (выберите ChatGPT выше и вставьте ключ).</p>
     <p class="muted">Ключи хранятся только на этом устройстве и отправляются только выбранному сервису ИИ.</p>
   </div><div class="df"><button class="btn cancel">Отмена</button><button class="btn pri ok">Сохранить</button></div></div>`);
   const q = s => d.querySelector(s), pv = q('.pv');
@@ -375,7 +377,8 @@ function settings(reason) {
   const sw = () => { q('.g-a').style.display = pv.value === 'anthropic' ? '' : 'none'; q('.g-o').style.display = pv.value === 'openai' ? '' : 'none'; q('.g-k').style.display = pv.value === 'kimi' ? '' : 'none'; q('.g-g').style.display = pv.value === 'chatgpt' ? '' : 'none'; }; pv.onchange = sw; sw();
   const close = () => { m.classList.remove('on'); m.innerHTML = ''; };
   q('.cancel').onclick = close;
-  q('.ok').onclick = () => { LS('provider', pv.value); LS('key', q('.k').value.trim()); LS('model', q('.m').value.trim() || DEF.model); LS('oaBase', q('.ob').value.trim() || DEF.oaBase); LS('oaKey', q('.ok2').value.trim()); LS('oaModel', q('.om').value.trim() || DEF.oaModel); LS('kimiKey', q('.kk').value.trim()); LS('kimiModel', q('.km').value.trim() || DEF.kimiModel); LS('gptKey', q('.gk').value.trim()); LS('gptModel', q('.gm').value.trim() || DEF.gptModel); close(); A.toast('Настройки помощника сохранены'); };
+  q('.ig').value = localStorage.getItem('ps9_img_src') || 'auto';
+  q('.ok').onclick = () => { localStorage.setItem('ps9_img_src', q('.ig').value); LS('provider', pv.value); LS('key', q('.k').value.trim()); LS('model', q('.m').value.trim() || DEF.model); LS('oaBase', q('.ob').value.trim() || DEF.oaBase); LS('oaKey', q('.ok2').value.trim()); LS('oaModel', q('.om').value.trim() || DEF.oaModel); LS('kimiKey', q('.kk').value.trim()); LS('kimiModel', q('.km').value.trim() || DEF.kimiModel); LS('gptKey', q('.gk').value.trim()); LS('gptModel', q('.gm').value.trim() || DEF.gptModel); close(); A.toast('Настройки помощника сохранены'); };
   m.appendChild(d); m.classList.add('on');
 }
 
