@@ -1,0 +1,89 @@
+name: Сборка PhotoSiris9 (Windows .exe и Android .apk)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci || npm install
+      - run: node build.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: dist }
+
+  windows:
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: desktop/app }
+      - name: Сборка .exe
+        working-directory: desktop
+        run: |
+          npm install
+          npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhotoSiris9-Windows
+          path: desktop/release/*.exe
+
+  android:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: mobile/www }
+      - name: Сборка .apk
+        working-directory: mobile
+        run: |
+          npm install
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#14151c' --splashBackgroundColor '#0d0e12' || true
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../PhotoSiris9.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhotoSiris9-Android
+          path: mobile/PhotoSiris9.apk
+
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out }
+      - name: Публикация в «Releases»
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: PhotoSiris9 1.0.${{ github.run_number }}
+          body: |
+            PhotoSiris9 (PS9) — графический редактор.
+            • Windows: PhotoSiris9-…-nsis.exe (установщик) или …-portable.exe (без установки)
+            • Android: PhotoSiris9.apk
+          files: |
+            out/PhotoSiris9-Windows/*.exe
+            out/PhotoSiris9-Android/*.apk

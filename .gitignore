@@ -1,0 +1,8 @@
+node_modules/
+dist/
+desktop/app/
+desktop/release/
+desktop/node_modules/
+mobile/node_modules/
+mobile/www/
+mobile/android/

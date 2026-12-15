@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#121318">
+<title>PhotoSiris9</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div id="brand" title="PhotoSiris9"><img src="icon.svg" alt=""><span class="bname">PS9</span></div>
+    <nav id="menubar"></nav>
+    <div id="topright">
+      <button class="ibtn" id="btnTheme" title="Тёмная / светлая тема"></button>
+      <button class="ibtn" id="btnPanels" title="Панели"></button>
+    </div>
+  </header>
+  <div id="optbar"></div>
+  <main id="work">
+    <aside id="toolbar"></aside>
+    <section id="center">
+      <div id="tabs"></div>
+      <div id="viewwrap">
+        <canvas id="view"></canvas>
+        <textarea id="textEdit" spellcheck="false"></textarea>
+        <div id="welcome"></div>
+      </div>
+    </section>
+    <div id="splitter"></div>
+    <aside id="dock"></aside>
+  </main>
+  <footer id="status"><span id="stZoom"></span><span id="stInfo"></span><span id="stMsg"></span></footer>
+</div>
+<div id="floats"></div>
+<div id="menus"></div>
+<div id="modal"></div>
+<div id="toast"></div>
+<div id="busy"><div class="spin"></div><div id="busyText"></div></div>
+<input type="file" id="fileIn" multiple hidden accept="image/*,.psd,.psb,.ps9,.tif,.tiff,.pdf,.svg,.bmp,.gif,.webp,.jpg,.jpeg,.png">
+<script type="module" src="app.js"></script>
+</body>
+</html>

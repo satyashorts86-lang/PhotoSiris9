@@ -1,0 +1,7 @@
+{
+  "appId": "com.photosiris9.app",
+  "appName": "PhotoSiris9",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "captureInput": true, "webContentsDebuggingEnabled": false },
+  "server": { "androidScheme": "https" }
+}
