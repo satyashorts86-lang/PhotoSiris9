@@ -1,4 +1,5 @@
 // PhotoSiris9 — UI: toolbar, options, panels, menus, dialogs, free transform, text editing
+import { pickFont, ensureFont, recentFonts, fontCount } from './fonts.js';
 import { mkCanvas, ctx2d, cloneCanvas, composite, composeGroup, selChanged, selBounds, applySelOp, BLEND_RU, Layer, Doc, undo, gotoHistory, hasSel } from './core.js';
 import { TOOLS, GROUPS, ICONS, floodMask, maskToCanvas, thresholdMask, healBlend } from './tools.js';
 import { ADJ, defaults, runAdjust, histogram, hex2rgb, rgb2hex, rgb2hsl, hsl2rgb, curveLut } from './adjust.js';
@@ -124,11 +125,15 @@ function btn(t, f) { const b = h(`<button class="btn sm">${t}</button>`); b.oncl
 function fontSel() {
   const w = h(`<label class="opt">Шрифт<select></select></label>`), s = w.querySelector('select');
   for (const f of fontList()) s.appendChild(h(`<option value="${f}" style="font-family:'${f}'">${f}</option>`));
-  s.value = A.opts.font; s.onchange = () => { A.opts.font = s.value; A.saveOpts(); const L = A.doc && A.doc.act; if (L && L.type === 'text') { const b = A.snapshot(); L.text.font = s.value; L.touch(); A.commit('Шрифт', b); } }; return w;
+  if (!fontList().includes(A.opts.font)) s.appendChild(h(`<option value="${A.esc(A.opts.font)}">${A.esc(A.opts.font)}</option>`));
+  const apply = v => { A.opts.font = v; A.saveOpts(); const L = A.doc && A.doc.act; if (L && L.type === 'text') { const b = A.snapshot(); L.text.font = v; L.touch(); A.commit('Шрифт', b); } };
+  s.value = A.opts.font; s.onchange = () => apply(s.value);
+  const more = h(`<button class="btn sm" title="Все бесплатные шрифты Google Fonts">Все шрифты…</button>`); more.onclick = e => { e.preventDefault(); pickFont(A.opts.font, v => { apply(v); buildOptions(); refreshPanels(); }, A); };
+  const wrap = h('<span class="optgrp"></span>'); wrap.appendChild(w); wrap.appendChild(more); return wrap;
 }
 const SYS_FONTS = ['Inter', 'Arial', 'Helvetica', 'Segoe UI', 'Roboto', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Lobster', 'Montserrat', 'Open Sans', 'PT Sans', 'PT Serif', 'Noto Sans', 'Noto Serif', 'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy'];
 let userFonts = [];
-function fontList() { return [...userFonts, ...SYS_FONTS.filter(f => !userFonts.includes(f))]; }
+function fontList() { const r = recentFonts().filter(f => !userFonts.includes(f)); return [...userFonts, ...r, ...SYS_FONTS.filter(f => !userFonts.includes(f) && !r.includes(f))]; }
 export function buildOptions() {
   const o = $('#optbar'); o.innerHTML = ''; const T = A.tool; if (!T) return;
   o.appendChild(h(`<span class="tname">${T.icon}${T.ru}</span>`));
@@ -335,6 +340,7 @@ function textProps(b, L) {
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div></div>`);
   b.appendChild(w);
   const fn = w.querySelector('.fn'); for (const f of fontList()) fn.appendChild(h(`<option value="${f}">${f}</option>`)); if (!fontList().includes(t.font)) fn.appendChild(h(`<option>${t.font}</option>`));
+  { const mb = h(`<button class="btn sm" style="margin-left:4px">Все…</button>`); fn.after(mb); mb.onclick = () => pickFont(t.font, v => { const b = A.snapshot(); t.font = v; L.touch(); A.commit('Шрифт', b); refreshPanels(); }, A); }
   const map = [['tx', 'str'], ['fn', 'font'], ['sz', 'size'], ['szn', 'size'], ['tr', 'tracking'], ['trn', 'tracking'], ['ld', 'leading'], ['ldn', 'leading'], ['ar', 'arc'], ['arn', 'arc'], ['cl', 'color'], ['al', 'align']];
   let snap = null;
   const begin = () => { if (!snap) snap = A.snapshot(); }, end = () => { if (snap) { A.commit('Текст', snap); snap = null; } };
@@ -1235,6 +1241,7 @@ export const AX = {
     A.commit('Помощник: фон', before); A.layersChanged(); return action === 'remove' ? 'Фон скрыт маской слоя' : 'Фон заменён (новый слой под объектом)';
   },
   async addText({ text, x = 50, y = 50, size, color = '#ffffff', font = 'Inter', bold = false, italic = false, align = 'center', stroke_color, stroke_width = 0 }) {
+    await ensureFont(font);
     const d = axDoc(), before = A.snapshot(), L = d.addLayer('Текст', 'text');
     L.text = { str: String(text || 'Текст'), font, size: +size || Math.round(Math.min(d.w, d.h) / 10), color, bold: !!bold, italic: !!italic, tracking: 0, leading: 1.2, align, x: x / 100 * d.w, y: y / 100 * d.h, arc: 0, stroke: { on: !!stroke_width, color: stroke_color || '#000000', width: +stroke_width || 3 } };
     // centre the box on the requested point
@@ -1242,6 +1249,7 @@ export const AX = {
     L.name = String(text).slice(0, 24); L.touch(); A.commit('Помощник: текст', before); A.layersChanged(); return `Текстовый слой id ${L.id}`;
   },
   async editText({ layer_id, text, size, color, font, bold, italic }) {
+    if (font) await ensureFont(font);
     const d = axDoc(), L = d.layer(+layer_id); if (!L || L.type !== 'text') throw new Error('Нет текстового слоя ' + layer_id);
     const before = A.snapshot(), t = L.text; if (text != null) { t.str = String(text); L.name = t.str.slice(0, 24); } if (size) t.size = +size; if (color) t.color = color; if (font) t.font = font; if (bold != null) t.bold = !!bold; if (italic != null) t.italic = !!italic;
     L.touch(); A.commit('Помощник: изменить текст', before); A.layersChanged(); return 'Текст изменён';

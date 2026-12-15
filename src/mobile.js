@@ -1,3 +1,4 @@
+import { pickFont, recentFonts, fontCount } from './fonts.js';
 // PhotoSiris9 — mobile interface: top action bar, photo in the middle, bottom tabs with a looks strip and sliders.
 // "Про-режим" switches back to the full desktop interface.
 import { mkCanvas, ctx2d, cloneCanvas, composite } from './core.js';
@@ -368,7 +369,11 @@ function pText(p) {
     const cw = h('<div class="mcolors"></div>');
     for (const c of COLORS) { const b = h(`<button style="background:${c}" class="${L.text.color === c ? 'on' : ''}"></button>`); b.onclick = () => AX.editText({ layer_id: L.id, color: c }).then(renderPanel); cw.appendChild(b); }
     p.appendChild(cw);
-    p.appendChild(chips(FONTS, L.text.font, f => AX.editText({ layer_id: L.id, font: f }).then(renderPanel), 'cats'));
+    const fl = [...recentFonts().slice(0, 8).filter(f => !FONTS.some(x => x[0] === f)).map(f => [f, f]), ...FONTS];
+    if (!fl.some(x => x[0] === L.text.font)) fl.unshift([L.text.font, L.text.font]);
+    const fc = chips([...fl, ['__more', 'Все шрифты (' + fontCount() + ') →']], L.text.font, f => f === '__more' ? pickFont(L.text.font, v => AX.editText({ layer_id: L.id, font: v }).then(renderPanel), A) : AX.editText({ layer_id: L.id, font: f }).then(renderPanel), 'cats fonts');
+    for (const b of fc.children) { const k = fl.find(x => x[1] === b.textContent); if (k) b.style.fontFamily = `'${k[0]}', sans-serif`; }
+    p.appendChild(fc);
     p.appendChild(slider('Размер', 8, Math.max(400, Math.round(Math.min(d.w, d.h) / 2)), Math.round(L.text.size), v => { L.text.size = v; L.touch(); A.changed(); }, () => A.commit('Размер текста', A.snapshot())));
   } else p.appendChild(h('<div class="mhint">После добавления текст можно перетаскивать пальцем, менять цвет, шрифт и размер.</div>'));
 }

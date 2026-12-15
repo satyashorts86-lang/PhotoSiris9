@@ -377,3 +377,20 @@ body.asopen #vws { right: min(400px, 100vw); }
 .mui .dlg .drow { flex-wrap: wrap; }
 .mui .dlg .drow > label { min-width: 0; width: 100%; }
 .mui .dlg .drow > input[type=text], .mui .dlg .drow > input[type=password], .mui .dlg .drow > select, .mui .dlg .drow > textarea { flex: 1 1 100%; min-width: 0; width: 100%; }
+
+/* Google Fonts picker */
+.dlg.fontp { width: min(560px, 96vw); height: min(86vh, 760px); }
+.dlg.fontp .db { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; overflow: hidden; }
+.fontp .fq, .fontp .fs { width: 100%; box-sizing: border-box; }
+.fontp .fcats { display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0; padding-bottom: 2px; }
+.fontp .fcats button { flex-shrink: 0; background: var(--bg3, #262833); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; }
+.fontp .fcats button.on { background: var(--accent, #7c5cff); border-color: transparent; color: #fff; }
+.fontp .flist { flex: 1; overflow-y: auto; min-height: 0; border-top: 1px solid var(--line); }
+.fontp .frow { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--fg); padding: 10px 6px; cursor: pointer; }
+.fontp .frow.on { background: rgba(124,92,255,.18); }
+.fontp .frow.busy { opacity: .5; }
+.fontp .frow .fp { font-size: 26px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.fontp .frow .fn { font-size: 12px; color: var(--fg2); margin-top: 2px; }
+.optgrp { display: inline-flex; align-items: center; gap: 4px; }
+.mchips.fonts button { font-size: 15px; }
+.fontp .fq { background: var(--bg3, #262833); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }

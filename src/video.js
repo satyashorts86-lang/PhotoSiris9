@@ -1,3 +1,4 @@
+import { needFont } from './fonts.js';
 // PhotoSiris9 — video mode: a timeline editor inside PS9 (video, photo, text and music clips; MP4 export).
 // Everything works on the phone, in the Windows app and in the browser; the AI assistant controls it through A.video.agent.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
@@ -200,6 +201,7 @@ function drawClip(x, c, time, W, H, scale) {
   x.restore();
 }
 function drawText(x, tx, W, H) {
+  needFont(tx.font);
   const size = tx.size * Math.min(W, H) / 1080; x.font = `${tx.bold ? 800 : 500} ${size}px "${tx.font}", system-ui, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
   const lines = String(tx.str).split('\n'), lh = size * 1.2, y0 = tx.y / 100 * H - (lines.length - 1) * lh / 2;
   if (tx.bg) { const w = Math.max(...lines.map(l => x.measureText(l).width)) + size; x.fillStyle = tx.bg; x.beginPath(); x.roundRect(W / 2 - w / 2, y0 - lh / 2 - size * .15, w, lh * lines.length + size * .3, size * .3); x.fill(); }
@@ -647,7 +649,7 @@ const agent = {
 };
 
 export function initVideo(app) {
-  A = app; A.video = { active: false, open, close, agent, undo: () => undo(), redo: () => redo() };
+  A = app; A.video = { active: false, open, close, agent, redraw: () => { if (A.video.active) showAt(t); }, undo: () => undo(), redo: () => redo() };
   const row = document.querySelector('#welcome .row');
   if (row && !row.querySelector('#wVideo')) { const b = document.createElement('button'); b.className = 'btn'; b.id = 'wVideo'; b.textContent = 'Видео 🎬'; b.onclick = open; row.insertBefore(b, row.children[2] || null); }
 }

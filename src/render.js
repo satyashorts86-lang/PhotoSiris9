@@ -13,7 +13,8 @@ export function pathToCanvasPath(c, P) {
   if (P.closed && p.length > 2) { seg(p[p.length - 1], p[0]); c.closePath(); }
 }
 
-export function fontCss(t) { return `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}", sans-serif`; }
+import { needFont } from './fonts.js';
+export function fontCss(t) { needFont(t.font); return `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}", sans-serif`; }
 
 export function textLines(c, t) {
   const lines = String(t.str || '').split('\n');

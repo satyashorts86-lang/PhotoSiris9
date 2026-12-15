@@ -25,7 +25,8 @@ export const A = {
   view: { rulers: true, grid: false, guides: true, snap: true, edges: true, proof: false, gridSize: 50 },
   _need: true, _comp: null, _compDirty: true, cursor: null,
 };
-window.PS9 = A; bindApp(A);
+window.PS9 = A;
+import('./fonts.js').then(F => F.setFontReadyHandler(name => { let n = 0; for (const d of A.docs) for (const L of d.layers) if (L.type === 'text' && L.text && L.text.font === name) { L.touch(); n++; } if (n) A.changed(); if (A.video && A.video.redraw) A.video.redraw(); })); bindApp(A);
 Object.assign(A.view, JSON.parse(localStorage.getItem('ps9_view') || '{}'));
 
 // ---------- core API used by tools/UI ----------
