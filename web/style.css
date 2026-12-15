@@ -368,3 +368,5 @@ body.asopen #vws { right: min(400px, 100vw); }
 #vws .vtools button svg { width: 22px; height: 22px; } #vws .vtools button.on { color: var(--accent2); background: var(--bg3); }
 @media (min-width: 901px) { #vws .vtl { height: 200px; } #vws .vlane { height: 44px; } #vws .vln { height: 44px; } #vws .vclip { height: 36px; } }
 #vws .vempty .btn { justify-self: center; padding: 10px 18px; }
+#vws .vsel { position: absolute; display: none; border: 2px dashed #ffd24a; background: rgba(255,210,74,.15); border-radius: 6px; pointer-events: none; }
+#vws .mtext .mok[disabled] { opacity: .45; }

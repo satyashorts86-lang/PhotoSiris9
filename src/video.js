@@ -143,6 +143,46 @@ function cssFilter(f) {
 }
 
 // ---------------- rendering ----------------
+function placement(c, m, W, H) {
+  const sw = m.w, sh = m.h, k = c.fit === 'contain' ? Math.min(W / sw, H / sh) : Math.max(W / sw, H / sh), dw = sw * k * (c.scale || 1), dh = sh * k * (c.scale || 1);
+  return { dx: (W - dw) / 2 + (c.x || 0) * W / 100, dy: (H - dh) / 2 + (c.y || 0) * H / 100, dw, dh };
+}
+// ---------------- moving-object masks (tracked over the clip) ----------------
+function rectAt(mk, st) {
+  const K = mk.keys; if (!K || !K.length) return null; if (st <= K[0].t) return K[0]; if (st >= K[K.length - 1].t) return K[K.length - 1];
+  let i = 1; while (i < K.length && K[i].t < st) i++; const a = K[i - 1], b = K[i], f = (st - a.t) / ((b.t - a.t) || 1);
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, w: a.w + (b.w - a.w) * f, h: a.h + (b.h - a.h) * f };
+}
+function maskEffect(x, mode, X, Y, w, h, color) {
+  const cw = x.canvas.width, ch = x.canvas.height; if (w < 2 || h < 2) return;
+  x.save(); x.beginPath(); x.roundRect(X, Y, w, h, Math.min(w, h) * .25); x.clip();
+  if (mode === 'color') { x.fillStyle = color || '#000'; x.fillRect(X, Y, w, h); }
+  else if (mode === 'blur' || mode === 'pixel') {
+    const n = mode === 'blur' ? 10 : 14, s = mkCanvas(Math.max(1, Math.round(w / n)), Math.max(1, Math.round(h / n))), sx = ctx2d(s);
+    sx.drawImage(x.canvas, X, Y, w, h, 0, 0, s.width, s.height); x.imageSmoothingEnabled = mode === 'blur'; x.drawImage(s, X, Y, w, h); x.imageSmoothingEnabled = true;
+    if (mode === 'blur') { x.filter = `blur(${Math.max(2, Math.min(w, h) / 10)}px)`; x.drawImage(s, X, Y, w, h); x.filter = 'none'; }
+  } else {
+    // erase: fill the hole from its surroundings (push-pull pyramid), stable from frame to frame
+    const m = Math.max(w, h) * .45 + 4, bx = Math.max(0, Math.floor(X - m)), by = Math.max(0, Math.floor(Y - m)), bw = Math.min(cw, Math.ceil(X + w + m)) - bx, bh = Math.min(ch, Math.ceil(Y + h + m)) - by;
+    if (bw > 2 && bh > 2) {
+      const S = Math.min(1, 128 / Math.max(bw, bh)), a = mkCanvas(Math.max(2, Math.round(bw * S)), Math.max(2, Math.round(bh * S))), ax = ctx2d(a);
+      ax.drawImage(x.canvas, bx, by, bw, bh, 0, 0, a.width, a.height); ax.clearRect((X - bx) * S - 1, (Y - by) * S - 1, w * S + 2, h * S + 2);
+      const lv = [a]; while (lv[lv.length - 1].width > 2 || lv[lv.length - 1].height > 2) { const p = lv[lv.length - 1], q = mkCanvas(Math.max(1, p.width >> 1), Math.max(1, p.height >> 1)); ctx2d(q).drawImage(p, 0, 0, q.width, q.height); lv.push(q); }
+      { // the coarsest level must be fully opaque, otherwise the hole stays see-through
+        const top = lv[lv.length - 1], tx = top.getContext('2d', { willReadFrequently: true }), id = tx.getImageData(0, 0, top.width, top.height), d = id.data; let r = 0, g = 0, b = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] === 0 && n) { d[i] = r / n; d[i + 1] = g / n; d[i + 2] = b / n; } d[i + 3] = 255; }
+        tx.putImageData(id, 0, 0);
+      }
+      for (let i = lv.length - 2; i >= 0; i--) { const L = ctx2d(lv[i]); L.globalCompositeOperation = 'destination-over'; L.drawImage(lv[i + 1], 0, 0, lv[i].width, lv[i].height); L.globalCompositeOperation = 'source-over'; }
+      x.drawImage(a, 0, 0, a.width, a.height, bx, by, bw, bh);
+    }
+  }
+  x.restore();
+}
+function applyMasks(x, c, st, pl) {
+  for (const mk of c.masks || []) { const r = rectAt(mk, st); if (r) maskEffect(x, mk.mode, pl.dx + r.x * pl.dw, pl.dy + r.y * pl.dh, r.w * pl.dw, r.h * pl.dh, mk.color); }
+}
 function drawClip(x, c, time, W, H, scale) {
   const m = media.get(c.media), f = c.filter || {};
   let alpha = 1; const lt = time - c.start; if (c.fadeIn && lt < c.fadeIn) alpha = lt / c.fadeIn; if (c.fadeOut && c.dur - lt < c.fadeOut) alpha = Math.min(alpha, (c.dur - lt) / c.fadeOut);
@@ -154,6 +194,7 @@ function drawClip(x, c, time, W, H, scale) {
   const dx = (W - dw) / 2 + (c.x || 0) * W / 100, dy = (H - dh) / 2 + (c.y || 0) * H / 100;
   x.filter = cssFilter(scale !== 1 && f.blur ? { ...f, blur: f.blur * scale } : f);
   x.drawImage(src, dx, dy, dw, dh); x.filter = 'none';
+  if (c.masks && c.masks.length) applyMasks(x, c, c.kind === 'video' ? srcTime(c, time) : 0, { dx, dy, dw, dh });
   if (f.warmth) { x.globalCompositeOperation = 'soft-light'; x.globalAlpha *= Math.abs(f.warmth) / 100 * .6; x.fillStyle = f.warmth > 0 ? '#ff9a3c' : '#3c8cff'; x.fillRect(dx, dy, dw, dh); }
   if (f.vignette) { x.globalCompositeOperation = 'source-over'; x.globalAlpha = clamp(alpha, 0, 1) * Math.abs(f.vignette) / 100; const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .3, W / 2, H / 2, Math.hypot(W, H) / 2); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, f.vignette > 0 ? '#000' : '#fff'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
   x.restore();
@@ -198,6 +239,70 @@ function loop(now) {
 }
 function play() { if (!P.clips.length) return; if (t >= duration() - .05) t = 0; playing = true; lastTick = performance.now(); ws.querySelector('.vplay').innerHTML = ICON.pause; }
 function stop() { playing = false; for (const e of els.values()) e.pause(); if (ws) ws.querySelector('.vplay').innerHTML = ICON.play; }
+
+// ---------------- object tracking ----------------
+// rect: normalized to the source frame (0..1) at source time st. Template matching on small grey frames, forward and backward.
+async function trackObject(c, st, rect, onProgress) {
+  const m = media.get(c.media); if (!m || m.kind !== 'video') return [{ t: 0, ...rect }];
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.src = m.url;
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('Не удалось прочитать видео')); });
+  const FW = 240, FH = Math.max(8, Math.round(m.h * FW / m.w)), cv = mkCanvas(FW, FH), cx = cv.getContext('2d', { willReadFrequently: true });
+  const gray = async t => { await seekEl(v, t); cx.drawImage(v, 0, 0, FW, FH); const d = cx.getImageData(0, 0, FW, FH).data, g = new Float32Array(FW * FH); for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; return g; };
+  const tw = Math.max(6, Math.round(rect.w * FW)), th = Math.max(6, Math.round(rect.h * FH));
+  const patch = (g, px, py) => { const p = new Float32Array(tw * th); for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const X = clamp(px + x, 0, FW - 1), Y = clamp(py + y, 0, FH - 1); p[y * tw + x] = g[Y * FW + X]; } return p; };
+  // zero-mean normalized cross-correlation: robust to flat areas and lighting changes (higher = better)
+  const zm = T => { let m = 0; for (const v of T) m += v; m /= T.length; const Z = new Float32Array(T.length); let e = 0; for (let i = 0; i < T.length; i++) { Z[i] = T[i] - m; e += Z[i] * Z[i]; } Z.e = Math.sqrt(e) || 1; return Z; };
+  const score = (g, Z, px, py, step) => {
+    if (px < 0 || py < 0 || px + tw > FW || py + th > FH) return Infinity;
+    let si = 0, si2 = 0, st = 0, sz = 0, sz2 = 0, n = 0;
+    for (let y = 0; y < th; y += step) { const row = (py + y) * FW + px, tr = y * tw; for (let x = 0; x < tw; x += step) { const v = g[row + x], z = Z[tr + x]; si += v; si2 += v * v; st += z * v; sz += z; sz2 += z * z; n++; } }
+    const mi = si / n, cov = st - mi * sz, varI = si2 - si * mi, varZ = sz2 - sz * sz / n;
+    return -cov / Math.sqrt((varI + n * 4) * (varZ + 1e-6)); // +n*4: flat areas never win
+  };
+  const search = (g, T, ox, oy) => {
+    const R = Math.max(6, Math.round(Math.max(tw, th) * .5)); let best = [ox, oy], bs = Infinity;
+    const Z = zm(T);
+    for (let dy = -R; dy <= R; dy += 2) for (let dx = -R; dx <= R; dx += 2) { const s = score(g, Z, ox + dx, oy + dy, 2); if (s < bs) { bs = s; best = [ox + dx, oy + dy]; } }
+    const [cx0, cy0] = best; bs = Infinity;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const s = score(g, Z, cx0 + dx, cy0 + dy, 1); if (s < bs) { bs = s; best = [cx0 + dx, cy0 + dy]; } }
+    return bs === Infinity ? [ox, oy] : best;
+  };
+  const lo = c.in, hi = Math.min(m.dur || 1e9, c.in + c.dur * (c.speed || 1)), len = hi - lo, step = clamp(len / 600, 1 / 8, 1 / 3);
+  const sx = clamp(Math.round(rect.x * FW), 0, FW - tw), sy = clamp(Math.round(rect.y * FH), 0, FH - th), g0 = await gray(clamp(st, lo, hi)), T0 = patch(g0, sx, sy);
+  const keys = [{ t: st, x: rect.x, y: rect.y, w: rect.w, h: rect.h }], totalSteps = Math.max(1, Math.ceil(len / step)); let done = 0;
+  for (const dir of [1, -1]) {
+    let T = T0, px = sx, py = sy;
+    for (let t2 = st + dir * step; t2 >= lo - 1e-3 && t2 <= hi + 1e-3; t2 += dir * step) {
+      const g = await gray(clamp(t2, lo, hi - .01)); [px, py] = search(g, T, px, py);
+      const P = patch(g, px, py); for (let i = 0; i < T.length; i++) T[i] = T[i] * .85 + P[i] * .15;
+      keys.push({ t: t2, x: px / FW, y: py / FH, w: rect.w, h: rect.h });
+      if (++done % 4 === 0) { onProgress && onProgress(done / totalSteps); await new Promise(r => setTimeout(r, 0)); }
+    }
+  }
+  v.removeAttribute('src'); v.load();
+  keys.sort((a, b) => a.t - b.t);
+  // light smoothing against jitter
+  const sm = keys.map((k, i) => { const a = keys[Math.max(0, i - 1)], b = keys[Math.min(keys.length - 1, i + 1)]; return { ...k, x: (a.x + k.x * 2 + b.x) / 4, y: (a.y + k.y * 2 + b.y) / 4 }; });
+  return sm.map(k => ({ t: +k.t.toFixed(3), x: +k.x.toFixed(4), y: +k.y.toFixed(4), w: +k.w.toFixed(4), h: +k.h.toFixed(4) }));
+}
+// output-frame rect (pixels of P.w×P.h) -> source-normalized rect for clip c
+function outToSrc(c, r) {
+  const m = media.get(c.media), pl = placement(c, m, P.w, P.h);
+  const x0 = clamp((r.x - pl.dx) / pl.dw, 0, 1), y0 = clamp((r.y - pl.dy) / pl.dh, 0, 1), x1 = clamp((r.x + r.w - pl.dx) / pl.dw, 0, 1), y1 = clamp((r.y + r.h - pl.dy) / pl.dh, 0, 1);
+  return { x: x0, y: y0, w: Math.max(.01, x1 - x0), h: Math.max(.01, y1 - y0) };
+}
+export async function hideObject(clipId, outRect, mode = 'erase', color) {
+  const c = clip(clipId); if (!c || (c.kind !== 'video' && c.kind !== 'image')) throw new Error('Объект можно скрыть только на видео или фото');
+  if (t < c.start || t >= c.start + c.dur) await showAt(c.start + .01);
+  const px = outRect.w * .14 + 6, py = outRect.h * .14 + 6; outRect = { x: outRect.x - px, y: outRect.y - py, w: outRect.w + px * 2, h: outRect.h + py * 2 }; // a little margin around the object
+  const st = c.kind === 'video' ? srcTime(c, t) : 0, rect = outToSrc(c, outRect);
+  A.busy('Отслеживаю объект… 0%');
+  try {
+    const keys = await trackObject(c, st, rect, f => A.busy('Отслеживаю объект… ' + Math.round(f * 100) + '%'));
+    const before = snap(); c.masks = c.masks || []; c.masks.push({ id: uid(), mode, color: color || '#000000', keys }); commit(before);
+    return keys.length;
+  } finally { A.busy(null); }
+}
 
 // ---------------- export ----------------
 async function pickVideoCodec(w, hh) {
@@ -277,6 +382,7 @@ const ICON = {
   fx: I('<circle cx="9" cy="9" r="5"/><circle cx="15" cy="9" r="5"/><circle cx="12" cy="15" r="5"/>'), text: I('<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>'),
   fmt: I('<rect x="6" y="3" width="12" height="18" rx="2"/>'), dup: I('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>'),
   photo: I('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-6-6-9 8"/>'), fade: I('<path d="M3 20L12 4l9 16"/>'), fit: I('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8M12 8v8"/>'),
+  obj: I('<rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 2"/><path d="M9 9l6 6M15 9l-6 6"/>'),
   music: I('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'),
 };
 function build() {
@@ -306,9 +412,28 @@ function build() {
   ws.querySelector('.vtracks').addEventListener('pointerdown', e => { if (e.target.classList.contains('vtracks') || e.target.classList.contains('vlane')) { sel = null; stop(); const r = ws.querySelector('.vinner').getBoundingClientRect(); showAt((e.clientX - r.left) / zoom); refresh(); } });
   ws.addEventListener('keydown', e => e.stopPropagation());
   new ResizeObserver(() => fitPreview()).observe(ws.querySelector('.vstage'));
+  bindPreviewDraw();
   raf = requestAnimationFrame(loop);
 }
-let pendingAdd = null;
+let pendingAdd = null, objMode = 'erase', objRect = null;
+// drawing the object frame on the preview (only while the "Скрыть объект" panel is open)
+function bindPreviewDraw() {
+  const st = ws.querySelector('.vstage'), box = h('<div class="vsel"></div>'); st.appendChild(box);
+  pv.style.touchAction = 'none';
+  pv.onpointerdown = e => {
+    if (panel !== 'obj' || !sel) return; e.preventDefault(); stop();
+    const r = pv.getBoundingClientRect(), k = P.w / r.width, x0 = e.clientX, y0 = e.clientY; pv.setPointerCapture(e.pointerId);
+    const upd = ev => { const ax = Math.min(x0, ev.clientX), ay = Math.min(y0, ev.clientY), bx = Math.max(x0, ev.clientX), by = Math.max(y0, ev.clientY);
+      objRect = { x: (clamp(ax, r.left, r.right) - r.left) * k, y: (clamp(ay, r.top, r.bottom) - r.top) * k, w: (clamp(bx, r.left, r.right) - clamp(ax, r.left, r.right)) * k, h: (clamp(by, r.top, r.bottom) - clamp(ay, r.top, r.bottom)) * k }; paintSel(); };
+    pv.onpointermove = upd; pv.onpointerup = ev => { pv.onpointermove = null; upd(ev); if (objRect.w < 8 || objRect.h < 8) objRect = null; paintSel(); renderPanel(); };
+  };
+}
+function paintSel() {
+  const box = ws.querySelector('.vsel'); if (!box) return;
+  if (!objRect || panel !== 'obj') { box.style.display = 'none'; return; }
+  const r = pv.getBoundingClientRect(), sr = ws.querySelector('.vstage').getBoundingClientRect(), k = r.width / P.w;
+  Object.assign(box.style, { display: 'block', left: (r.left - sr.left + objRect.x * k) + 'px', top: (r.top - sr.top + objRect.y * k) + 'px', width: objRect.w * k + 'px', height: objRect.h * k + 'px' });
+}
 function pickFiles(at) { pendingAdd = at || null; ws.querySelector('.vfile').click(); }
 async function topAct(a) {
   if (a === 'close') { close(); return; }
@@ -391,6 +516,7 @@ function renderTools() {
     ...(c.kind !== 'audio' ? [['fx', 'Фильтры', ICON.fx, () => setPanel('fx')]] : []),
     ...(c.kind === 'text' ? [['text', 'Текст', ICON.text, () => setPanel('text')]] : []),
     ...(c.kind === 'video' || c.kind === 'image' ? [['fit', c.fit === 'contain' ? 'Вписать' : 'Заполнить', ICON.fit, () => run(() => { const b = snap(); c.fit = c.fit === 'contain' ? 'cover' : 'contain'; commit(b); })]] : []),
+    ...(c.kind === 'video' || c.kind === 'image' ? [['obj', 'Скрыть объект', ICON.obj, () => setPanel('obj')]] : []),
     ['fade', 'Затухание', ICON.fade, () => setPanel('fade')],
     ['dup', 'Копия', ICON.dup, () => run(() => { const b = snap(), n2 = JSON.parse(JSON.stringify(c)); n2.id = uid(); n2.start = c.start + c.dur; if (c.lane === 'v1') for (const o of P.clips) if (o.lane === 'v1' && o.start >= c.start + c.dur - 1e-3) o.start += c.dur; P.clips.push(n2); sel = n2.id; commit(b); })],
     ['del', 'Удалить', ICON.del, () => run(() => del(c.id))],
@@ -405,7 +531,7 @@ function renderTools() {
   n.innerHTML = ''; for (const [k, label, icon, fn] of items) { const b = h(`<button class="${panel === k ? 'on' : ''}">${icon}<span>${esc(label)}</span></button>`); b.onclick = fn; n.appendChild(b); }
 }
 function run(fn) { try { stop(); fn(); showAt(t); } catch (e) { A.toast(e.message, 4000); } }
-function setPanel(p) { panel = panel === p ? null : p; renderPanel(); renderTools(); }
+function setPanel(p) { panel = panel === p ? null : p; if (panel !== 'obj') objRect = null; paintSel(); renderPanel(); renderTools(); }
 function slider(label, min, max, step, val, on, done) {
   const w = h(`<div class="mslider"><span class="lb">${esc(label)}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${val}"><span class="vv">${val}</span></div>`);
   const r = w.querySelector('input'), vv = w.querySelector('.vv'); r.oninput = () => { vv.textContent = r.value; on(+r.value); }; r.onchange = () => done && done(+r.value); return w;
@@ -443,6 +569,21 @@ function renderPanel() {
     row.querySelector('.mok').onclick = () => { if (!inp.value.trim()) return inp.focus(); run(() => { addText(inp.value.trim()); panel = 'text'; }); };
     p.appendChild(row); setTimeout(() => inp.focus(), 30);
   }
+  else if (panel === 'obj' && c) {
+    const modes = [['erase', 'Стереть'], ['blur', 'Размыть'], ['pixel', 'Пиксели'], ['color', 'Закрасить']];
+    const row = h('<div class="mchips"></div>');
+    for (const [k, n] of modes) { const b = h(`<button class="${objMode === k ? 'on' : ''}">${n}</button>`); b.onclick = () => { objMode = k; renderPanel(); }; row.appendChild(b); }
+    p.appendChild(row);
+    p.appendChild(h(`<div class="mhint">${objRect ? 'Рамка готова. Нажмите «Отследить» — PS9 найдёт объект во всех кадрах клипа.' : 'Обведите пальцем на кадре то, что нужно скрыть (надпись, логотип, лицо). Объект может двигаться — PS9 будет следить за ним.'}</div>`));
+    const go = h(`<div class="mtext"><button class="mok" ${objRect ? '' : 'disabled'}>Отследить и ${objMode === 'erase' ? 'стереть' : objMode === 'blur' ? 'размыть' : objMode === 'pixel' ? 'пикселизировать' : 'закрасить'}</button></div>`);
+    go.querySelector('.mok').onclick = async () => { const r = objRect; objRect = null; paintSel(); try { stop(); const n = await hideObject(c.id, r, objMode); A.toast('Готово: объект отслежен в ' + n + ' точках'); await showAt(t); } catch (e) { A.toast(e.message, 5000); } renderPanel(); };
+    p.appendChild(go);
+    if ((c.masks || []).length) {
+      const list = h('<div class="mchips"></div>');
+      c.masks.forEach((mk, i) => { const b = h(`<button>✕ Объект ${i + 1} (${({ erase: 'стёрт', blur: 'размыт', pixel: 'пиксели', color: 'закрашен' })[mk.mode]})</button>`); b.onclick = () => run(() => { const bb = snap(); c.masks.splice(i, 1); commit(bb); }); list.appendChild(b); });
+      p.appendChild(list);
+    }
+  }
   else if (panel === 'fmt') {
     const row = h('<div class="mchips"></div>');
     for (const f of Object.keys(FORMATS)) { const b = h(`<button class="${P.format === f ? 'on' : ''}">${f}</button>`); b.onclick = () => run(() => { setFormat(f); panel = null; }); row.appendChild(b); }
@@ -465,7 +606,7 @@ function state() {
   return {
     format: P.format, width: P.w, height: P.h, duration: +duration().toFixed(2), playhead: +t.toFixed(2), selected_clip: sel,
     lanes: { v1: 'основное видео (клипы идут подряд)', v2: 'наложение поверх', tx: 'текст', au: 'музыка/звук' },
-    clips: P.clips.slice().sort((a, b) => a.start - b.start).map(c => ({ id: c.id, lane: c.lane, kind: c.kind, name: c.kind === 'text' ? c.text.str : c.name, start: +c.start.toFixed(2), end: +(c.start + c.dur).toFixed(2), source_in: +c.in.toFixed(2), speed: c.speed || 1, volume: c.volume ?? 1, filter: c.filter, fit: c.fit, fade_in: c.fadeIn || 0, fade_out: c.fadeOut || 0, ...(c.text ? { text_color: c.text.color, text_size: c.text.size, text_y: c.text.y } : {}) })),
+    clips: P.clips.slice().sort((a, b) => a.start - b.start).map(c => ({ id: c.id, lane: c.lane, kind: c.kind, name: c.kind === 'text' ? c.text.str : c.name, start: +c.start.toFixed(2), end: +(c.start + c.dur).toFixed(2), source_in: +c.in.toFixed(2), speed: c.speed || 1, volume: c.volume ?? 1, filter: c.filter, fit: c.fit, fade_in: c.fadeIn || 0, fade_out: c.fadeOut || 0, hidden_objects: (c.masks || []).length, ...(c.text ? { text_color: c.text.color, text_size: c.text.size, text_y: c.text.y } : {}) })),
   };
 }
 async function frameJpeg(time) {
@@ -488,6 +629,11 @@ const agent = {
       case 'fade': { const c = clip(id); if (!c) throw new Error('Нет клипа ' + id); const b = snap(); if (a.fade_in != null) c.fadeIn = clamp(+a.fade_in, 0, c.dur / 2); if (a.fade_out != null) c.fadeOut = clamp(+a.fade_out, 0, c.dur / 2); commit(b); msg = 'Затухание задано'; break; }
       case 'fit': { const c = clip(id); if (!c) throw new Error('Нет клипа ' + id); const b = snap(); c.fit = a.value === 'contain' ? 'contain' : 'cover'; commit(b); msg = 'Заполнение: ' + c.fit; break; }
       case 'duplicate': { const c = clip(id); if (!c) throw new Error('Нет клипа ' + id); const b = snap(), n = JSON.parse(JSON.stringify(c)); n.id = uid(); n.start = c.start + c.dur; P.clips.push(n); commit(b); msg = 'Копия ' + n.id; break; }
+      case 'hide_object': {
+        let c = id ? clip(id) : null; if (!c) c = active(t, ['v2', 'v1']).find(x => x.kind === 'video' || x.kind === 'image'); if (!c) throw new Error('Под курсором нет видео — укажите clip_id или поставьте курсор на кадр с объектом');
+        const r = { x: (+a.x || 0) / 100 * P.w, y: (+a.y || 0) / 100 * P.h, w: (+a.w || 10) / 100 * P.w, h: (+a.h || 10) / 100 * P.h };
+        const n = await hideObject(c.id, r, ['erase', 'blur', 'pixel', 'color'].includes(a.mode) ? a.mode : 'erase', a.color); msg = `Объект отслежен в ${n} точках и скрыт (${a.mode || 'erase'})`; break; }
+      case 'remove_masks': { const c = clip(id); if (!c) throw new Error('Нет клипа ' + id); const b = snap(); c.masks = []; commit(b); msg = 'Все скрытия объектов с клипа сняты'; break; }
       case 'text': { const c = clip(id); if (!c || c.kind !== 'text') throw new Error('Это не текстовый клип'); const b = snap(); if (a.text != null) { c.text.str = String(a.text); c.name = c.text.str.slice(0, 24); } if (a.color) c.text.color = a.color; if (a.size) c.text.size = +a.size; if (a.y != null) c.text.y = clamp(+a.y, 0, 100); commit(b); msg = 'Текст изменён'; break; }
       default: throw new Error('Неизвестное действие: ' + a.action);
     }
