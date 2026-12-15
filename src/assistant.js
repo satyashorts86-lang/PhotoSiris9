@@ -114,7 +114,8 @@ async function callModel() {
   abort = new AbortController();
   if (cfg('provider') === 'openai') return callOpenAI(cfg('oaBase'), cfg('oaKey') || localStorage.getItem('ps9_hf_token') || '', cfg('oaModel'));
   if (cfg('provider') === 'kimi') return callOpenAI(KIMI_BASE, cfg('kimiKey'), cfg('kimiModel'), true);
-  if (cfg('provider') === 'chatgpt') return callOpenAI(GPT_BASE, cfg('gptKey'), cfg('gptModel'), true, true);
+  if (cfg('provider') === 'chatgpt') return callResponses();
+  resp = null;
   const key = cfg('key'); if (!key) throw new Error('NO_KEY');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', signal: abort.signal,
@@ -160,8 +161,7 @@ async function callOpenAI(base, key, model, native = false, newTokens = false) {
       if (parts.length) msgs.push({ role: 'user', content: parts });
     }
   }
-  // OpenAI: tool calls in Chat Completions need reasoning switched off for current GPT models
-  const body = { model, ...(newTokens ? { max_completion_tokens: 4096, reasoning_effort: 'none' } : { max_tokens: 4096 }), messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
+  const body = { model, ...(newTokens ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }), messages: msgs, tools: tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
   const url = base.replace(/\/+$/, '') + '/chat/completions', hdr = { authorization: 'Bearer ' + key };
   const r = native ? await postJSON(url, hdr, body) : await (async () => { const x = await fetch(url, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', ...hdr }, body: JSON.stringify(body) }); return { ok: x.ok, status: x.status, j: await x.json().catch(() => ({})) }; })();
   const j = r.j;
@@ -170,6 +170,38 @@ async function callOpenAI(base, key, model, native = false, newTokens = false) {
   if (msg.reasoning_content) content.push({ type: 'reasoning', text: msg.reasoning_content });
   if (msg.content) content.push({ type: 'text', text: msg.content });
   for (const c of msg.tool_calls || []) { let input = {}; try { input = JSON.parse(c.function.arguments || '{}'); } catch { } content.push({ type: 'tool_use', id: c.id || ('t' + Math.random().toString(36).slice(2)), name: c.function.name, input }); }
+  return { content };
+}
+// ChatGPT: current GPT models call tools only through the Responses API. The conversation continues server-side
+// through previous_response_id, so each request sends only what is new since the last answer.
+let resp = null; // { id, upto, model }
+async function callResponses() {
+  const key = cfg('gptKey'), model = cfg('gptModel'); if (!key) throw new Error('NO_KEY');
+  if (resp && resp.model !== model) resp = null;
+  let from = resp ? resp.upto : messages.length - 1;
+  if (!resp) for (let i = messages.length - 1; i >= 0; i--) { const m = messages[i]; if (m.role === 'user' && m.content.some(b => b.type === 'text') && !m.content.some(b => b.type === 'tool_result')) { from = i; break; } }
+  const input = [];
+  for (const m of messages.slice(from)) {
+    if (m.role !== 'user') continue;
+    const parts = [], imgs = [];
+    for (const b of m.content) {
+      if (b.type === 'tool_result') { input.push({ type: 'function_call_output', call_id: b.tool_use_id, output: b.content.filter(x => x.type === 'text').map(x => x.text).join('\n') || 'ok' }); for (const x of b.content) if (x.type === 'image') imgs.push(x); }
+      else if (b.type === 'text') parts.push({ type: 'input_text', text: b.text });
+      else if (b.type === 'image') parts.push({ type: 'input_image', image_url: 'data:image/jpeg;base64,' + b.source.data });
+    }
+    for (const x of imgs) parts.push({ type: 'input_image', image_url: 'data:image/jpeg;base64,' + x.source.data });
+    if (parts.length) input.push({ role: 'user', content: parts });
+  }
+  const body = { model, instructions: system(), input, max_output_tokens: 4096, reasoning: { effort: 'low' },
+    tools: tools().map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.input_schema, strict: false })), ...(resp ? { previous_response_id: resp.id } : {}) };
+  const r = await postJSON(GPT_BASE + '/responses', { authorization: 'Bearer ' + key }, body), j = r.j;
+  if (!r.ok) { if (resp && /previous_response/i.test(JSON.stringify(j))) resp = null; throw new Error(apiErr(r.status, (j.error && (j.error.message || j.error)) || j.message)); }
+  const content = [];
+  for (const o of j.output || []) {
+    if (o.type === 'message') for (const c of o.content || []) { if (c.type === 'output_text' && c.text) content.push({ type: 'text', text: c.text }); }
+    else if (o.type === 'function_call') { let a = {}; try { a = JSON.parse(o.arguments || '{}'); } catch { } content.push({ type: 'tool_use', id: o.call_id, name: o.name, input: a }); }
+  }
+  resp = { id: j.id, upto: messages.length + 1, model }; // the answer is stored at messages[messages.length]
   return { content };
 }
 function apiErr(status, m) {
@@ -189,7 +221,7 @@ function trimHistory() {
     }
   }
   const starts = messages.map((m, i) => m.role === 'user' && m.content.some(b => b.type === 'text') && !m.content.some(b => b.type === 'tool_result') ? i : -1).filter(i => i >= 0);
-  if (starts.length > 6) messages.splice(0, starts[starts.length - 6]);
+  if (starts.length > 6) { const n = starts[starts.length - 6]; messages.splice(0, n); if (resp) resp.upto -= n; }
 }
 
 // ---------------- conversation ----------------
@@ -234,7 +266,7 @@ async function send(text) {
     console.error(e);
     // drop the unfinished exchange so the next request starts clean
     while (messages.length && !(messages[messages.length - 1].role === 'user' && messages[messages.length - 1].content.some(b => b.type === 'text') && !messages[messages.length - 1].content.some(b => b.type === 'tool_result'))) messages.pop();
-    messages.pop();
+    messages.pop(); resp = null;
     if (e.name === 'AbortError') txt.innerHTML = fmt(said ? said + '\n\nОстановлено.' : 'Остановлено.');
     else if (e.message === 'NO_KEY') { txt.innerHTML = 'Нужен ключ API. Откройте настройки помощника (⚙).'; settings(true); }
     else txt.innerHTML = `<span class="err">${esc(e.message === 'Failed to fetch' ? 'Нет связи с сервером ИИ. Проверьте интернет.' : e.message)}</span>`;
@@ -317,7 +349,7 @@ export function initAssistant(app) {
   imgChk.checked = LS('img') !== '0'; imgChk.onchange = () => LS('img', imgChk.checked ? '1' : '0');
   panel.querySelector('.ax').onclick = () => openAssistant(false);
   panel.querySelector('.ag').onclick = () => settings(false);
-  panel.querySelector('.an').onclick = () => { if (busy) return; messages.length = 0; hint(); };
+  panel.querySelector('.an').onclick = () => { if (busy) return; messages.length = 0; resp = null; hint(); };
   sendBtn.onclick = () => { if (busy) { stopReq = true; if (abort) abort.abort(); } else send(input.value); };
   input.oninput = autoGrow;
   input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!busy) send(input.value); } e.stopPropagation(); };
