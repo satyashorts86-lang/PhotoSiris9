@@ -41,8 +41,12 @@ async function refresh() {
 export async function token() { if (!session) return null; if (session.expires_at - 60 < Date.now() / 1000) await refresh(); return session && session.access_token; }
 
 function authorizeUrl(redirect) { return `${SB}/auth/v1/authorize?${new URLSearchParams({ provider: 'google', redirect_to: redirect })}`; }
+async function googleEnabled() {
+  try { const r = await fetch(`${SB}/auth/v1/settings`, { headers: { apikey: KEY } }); const j = await r.json(); return !!(j.external && j.external.google); } catch { return true; }
+}
 export async function signIn() {
   try {
+    if (!(await googleEnabled())) { A.toast('Вход через Google ещё не настроен в Supabase (проект photosiris9 → Authentication → Providers → Google).', 7000); return null; }
     if (window.ps9desktop && window.ps9desktop.oauth) {
       A.toast('Войдите в открывшемся браузере', 4000);
       const hash = await window.ps9desktop.oauth(authorizeUrl('http://127.0.0.1:53682/auth'));
