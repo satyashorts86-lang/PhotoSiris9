@@ -394,3 +394,16 @@ body.asopen #vws { right: min(400px, 100vw); }
 .optgrp { display: inline-flex; align-items: center; gap: 4px; }
 .mchips.fonts button { font-size: 15px; }
 .fontp .fq { background: var(--bg3, #262833); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+
+/* mobile layers tab */
+.mlayers { display: flex; flex-direction: column; gap: 3px; max-height: 128px; overflow-y: auto; margin: 4px 0; }
+.mlrow { display: flex; align-items: center; gap: 10px; padding: 3px 6px; min-height: 38px; border-radius: 10px; background: var(--bg3, #1d1f28); }
+.mlrow.on { outline: 2px solid var(--accent, #7c5cff); background: rgba(124,92,255,.15); }
+.mlrow canvas { width: 32px; height: 32px; border-radius: 6px; flex-shrink: 0; background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 10px 10px; }
+.mlrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.mlrow .eye { background: none; border: 0; color: var(--fg); font-size: 17px; width: 38px; height: 34px; }
+.mlact { display: flex; gap: 6px; overflow-x: auto; margin: 2px 0 4px; }
+.mlact button { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 5px; background: var(--bg3, #1d1f28); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 13px; }
+.mlact button svg { width: 17px; height: 17px; }
+
+.mlact button.on { background: var(--accent, #7c5cff); color: #fff; border-color: transparent; }

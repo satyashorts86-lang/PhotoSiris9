@@ -383,7 +383,8 @@ const moveTool = {
     }
     A.changed(); A.status(`Δ ${Math.round(dx)}, ${Math.round(dy)}`);
   },
-  up() { if (!this.L) return; if (this.float) selChanged(A.doc); A.commit('Перемещение', this.before); this.L = null; this.float = null; this.vec = null; this.kids = null; },
+  up() { if (!this.L) return; if (this.float) selChanged(A.doc);
+    if (this.L.smart && !this.float && !this.vec && !this.kids && this.dx != null) { this.L.smart.t.cx += this.dx; this.L.smart.t.cy += this.dy; } this.dx = this.dy = null; A.commit('Перемещение', this.before); this.L = null; this.float = null; this.vec = null; this.kids = null; },
 };
 function isDesc(d, x, G) { let p = x.parent; while (p) { if (p === G.id) return true; const q = d.layer(p); p = q ? q.parent : null; } return false; }
 function shiftPath(P, dx, dy) { if (!P) return P; return { closed: P.closed, pts: P.pts.map(q => ({ x: q.x + dx, y: q.y + dy, ix: q.ix != null ? q.ix + dx : undefined, iy: q.iy != null ? q.iy + dy : undefined, ox: q.ox != null ? q.ox + dx : undefined, oy: q.oy != null ? q.oy + dy : undefined })) }; }

@@ -4,7 +4,7 @@ import { pickFont, recentFonts, fontCount } from './fonts.js';
 import { mkCanvas, ctx2d, cloneCanvas, composite } from './core.js';
 import { runAdjust, defaults } from './adjust.js';
 import { FX, fxDefaults } from './fx.js';
-import { AX, cmd, CROP_SHAPES } from './ui.js';
+import { AX, cmd, CROP_SHAPES, layerPix, placeCanvas, renderSmart } from './ui.js';
 import { exportImage, download, saveProject } from './io.js';
 import { showReport } from './report.js';
 import { avatarHtml } from './account.js';
@@ -17,6 +17,10 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 // ---------------- icons ----------------
 const I = (p, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${p}</svg>`;
 const IC = {
+  photo: I('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>'), palette: I('<path d="M12 3a9 9 0 100 18c1 0 1.5-.7 1.5-1.5 0-1.2-1-1.5-1-2.5 0-.8.7-1.5 1.5-1.5H16a5 5 0 005-5c0-4-4-7.5-9-7.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'),
+  newl: I('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/><path d="M12 9v6M9 12h6"/>'), up: I('<path d="M12 19V5M6 11l6-6 6 6"/>'), down: I('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  copy: I('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'), trash: I('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  layers: I('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".55"/>'),
   back: I('<path d="M15 5l-7 7 7 7"/>'), undo: I('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'), redo: I('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>'),
   magic: I('<path d="M4 20L16 8"/><path d="M14 6l4 4"/><path d="M19 3v3M17.5 4.5h3M6 4v2M5 5h2M20 15v2M19 16h2"/>'), compare: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 2v20"/><path d="M12 4h7a2 2 0 012 2v12a2 2 0 01-2 2h-7z" fill="currentColor" opacity=".35"/>'),
   share: I('<path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/>'), more: I('<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'),
@@ -139,7 +143,7 @@ function targetLayer() {
 }
 
 // ---------------- layout ----------------
-const TABS = [['looks', 'Фильтры', IC.looks], ['adjust', 'Коррекция', IC.adjust], ['heal', 'Ретушь', IC.heal], ['crop', 'Обрезка', IC.crop], ['fx', 'Эффекты', IC.fx], ['text', 'Текст', IC.text], ['ai', 'ИИ', IC.ai]];
+const TABS = [['layers', 'Слои', IC.layers], ['looks', 'Фильтры', IC.looks], ['adjust', 'Коррекция', IC.adjust], ['heal', 'Ретушь', IC.heal], ['crop', 'Обрезка', IC.crop], ['fx', 'Эффекты', IC.fx], ['text', 'Текст', IC.text], ['ai', 'ИИ', IC.ai]];
 function build() {
   const top = h(`<div id="mtop">
     <button class="mb dd" data-a="home" title="К началу">${IC.back}</button>
@@ -220,7 +224,7 @@ async function setTab(t) {
   vals = {}; tab = t;
   document.querySelectorAll('#mtabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   if (A.tool.id === 'crop' && t !== 'crop') A.tool.r = null;
-  A.setTool(t === 'heal' ? 'spot' : t === 'crop' ? 'crop' : t === 'text' ? 'move' : 'hand');
+  A.setTool(t === 'heal' ? 'spot' : t === 'crop' ? 'crop' : t === 'text' || t === 'layers' ? 'move' : 'hand');
   if (t === 'crop') initCrop();
   renderPanel();
 }
@@ -247,7 +251,7 @@ function renderPanel() {
   const p = P(); if (!p) return; p.innerHTML = '';
   document.body.classList.toggle('mnodoc', !A.doc);
   if (!A.doc) return;
-  ({ looks: pLooks, adjust: pAdjust, heal: pHeal, crop: pCrop, fx: pFx, text: pText, ai: pAI }[tab] || pLooks)(p);
+  ({ layers: pLayers, looks: pLooks, adjust: pAdjust, heal: pHeal, crop: pCrop, fx: pFx, text: pText, ai: pAI }[tab] || pLooks)(p);
 }
 
 // Фильтры
@@ -307,6 +311,76 @@ function pHeal(p) {
   }
 }
 async function oneShot(label, fn) { await commitPending(); try { await fn(); } catch (e) { A.toast(e.message, 4000); } renderPanel(); }
+
+// Слои
+const LCOLORS = ['#ffffff', '#000000', '#ff3b5c', '#ffb020', '#ffe14d', '#3ecf8e', '#22d3ee', '#7c5cff', '#ff7ad9', 'g1', 'g2', 'g3'];
+const GRADS = { g1: ['#7c5cff', '#22d3ee'], g2: ['#ff7ad9', '#ffb020'], g3: ['#0f2027', '#2c5364'] };
+let layerColorMode = false;
+function addPhotoLayer() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f || !A.doc) return; await commitPending();
+    const img = new Image(); img.src = URL.createObjectURL(f); try { await img.decode(); } catch (e) { return A.toast('Не удалось открыть фото'); }
+    const c = mkCanvas(img.naturalWidth, img.naturalHeight); ctx2d(c).drawImage(img, 0, 0); URL.revokeObjectURL(img.src);
+    placeCanvas(c, f.name.replace(/\.[^.]+$/, '').slice(0, 24) || 'Фото');
+    const d = A.doc, L = d.act; if (L && L.smart) L.smart.s0 = L.smart.t.sx;
+    if (L) { d.layers.splice(d.layers.indexOf(L), 1); d.layers.push(L); L.parent = null; A.layersChanged(); } // new photo on top of everything
+    A.toast('Фото добавлено слоем. Двигайте пальцем, размер — ползунком'); renderPanel();
+  };
+  inp.click();
+}
+function addColorLayer(c) {
+  const d = A.doc, before = A.snapshot(), L = d.addLayer(c.startsWith('g') ? 'Градиент' : 'Цвет'), x = L.canvas.getContext('2d');
+  if (GRADS[c]) { const g = x.createLinearGradient(0, 0, d.w, d.h); g.addColorStop(0, GRADS[c][0]); g.addColorStop(1, GRADS[c][1]); x.fillStyle = g; } else x.fillStyle = c;
+  x.fillRect(0, 0, d.w, d.h); L.touch();
+  // colour layer goes to the very bottom, behind everything (top level)
+  d.layers.splice(d.layers.indexOf(L), 1); d.layers.unshift(L); L.parent = null;
+  A.commit('Слой-цвет', before); A.layersChanged(); renderPanel();
+}
+function depth(d, L) { let n = 0, p = L.parent; while (p) { n++; const q = d.layer(p); p = q ? q.parent : null; } return n; }
+function pLayers(p) {
+  const d = A.doc, act = d.act;
+  const top = h('<div class="mlact"></div>');
+  for (const [lb, ic, fn, on] of [
+    ['Фото', IC.photo, addPhotoLayer],
+    ['Цвет / фон', IC.palette, () => { layerColorMode = !layerColorMode; renderPanel(); }, layerColorMode],
+    ['Текст', IC.text, () => { d.active = [...d.layers].reverse().find(l => l.type !== 'text')?.id ?? d.active; setTab('text').then(() => setTimeout(() => P().querySelector('input')?.focus(), 30)); }],
+    ['Пустой', IC.newl, () => { cmd('newLayer'); renderPanel(); }],
+  ]) { const b = h(`<button class="${on ? 'on' : ''}">${ic}<span>${lb}</span></button>`); b.onclick = fn; top.appendChild(b); }
+  p.appendChild(top);
+  if (layerColorMode) {
+    const cw = h('<div class="mcolors"></div>');
+    for (const c of LCOLORS) { const b = h(`<button style="background:${GRADS[c] ? `linear-gradient(135deg,${GRADS[c][0]},${GRADS[c][1]})` : c}"></button>`); b.onclick = () => { layerColorMode = false; addColorLayer(c); }; cw.appendChild(b); }
+    p.appendChild(cw); p.appendChild(h('<div class="mhint">Цветной слой ляжет в самый низ — как фон позади всего.</div>'));
+  }
+  const list = h('<div class="mlayers"></div>');
+  const ordered = [], walk = par => { for (const L of [...d.layers].reverse()) if ((L.parent ?? null) === par) { ordered.push(L); if (L.type === 'group') walk(L.id); } };
+  walk(null);
+  for (const L of ordered) {
+    const row = h(`<div class="mlrow ${L.id === d.active ? 'on' : ''}" style="padding-left:${6 + depth(d, L) * 14}px"><canvas width="44" height="44"></canvas><span class="nm"></span><button class="eye">${L.visible ? '👁' : '—'}</button></div>`);
+    row.querySelector('.nm').textContent = (L.type === 'group' ? '▣ ' : L.type === 'text' ? 'T  ' : '') + L.name;
+    try { const t = row.querySelector('canvas'), c = t.getContext('2d'), k = Math.min(44 / d.w, 44 / d.h); c.drawImage(layerPix(d, L), (44 - d.w * k) / 2, (44 - d.h * k) / 2, d.w * k, d.h * k); } catch (e) { }
+    row.onclick = () => { d.active = L.id; A.layersChanged(); renderPanel(); };
+    row.querySelector('.eye').onclick = e => { e.stopPropagation(); const b = A.snapshot(); L.visible = !L.visible; A.commit(L.visible ? 'Показать слой' : 'Скрыть слой', b); A.layersChanged(); renderPanel(); };
+    list.appendChild(row);
+  }
+  p.appendChild(list);
+  if (act) {
+    const ar = h('<div class="mlact"></div>');
+    for (const [lb, ic, fn] of [
+      ['Выше', IC.up, () => { cmd('up'); renderPanel(); }], ['Ниже', IC.down, () => { cmd('down'); renderPanel(); }],
+      ['Копия', IC.copy, () => { cmd('dupLayer'); renderPanel(); }], ['Удалить', IC.trash, () => { if (d.layers.length < 2) return A.toast('Это последний слой'); cmd('delLayer'); renderPanel(); }],
+    ]) { const b = h(`<button>${ic}<span>${lb}</span></button>`); b.onclick = fn; ar.appendChild(b); }
+    p.appendChild(ar);
+    let snap = null; const beg = () => { if (!snap) snap = A.snapshot(); }, end = (n) => { if (snap) { A.commit(n, snap); snap = null; } };
+    p.appendChild(slider('Прозрачность', 0, 100, Math.round((act.opacity ?? 1) * 100), v => { beg(); act.opacity = v / 100; act.touch(); A.changed(); }, () => end('Прозрачность слоя')));
+    if (act.smart) {
+      const t = act.smart.t, s0 = act.smart.s0 || (act.smart.s0 = t.sx);
+      p.appendChild(slider('Размер, %', 5, 400, Math.round(t.sx / s0 * 100), v => { beg(); t.sx = t.sy = s0 * v / 100; renderSmart(act); A.changed(); }, () => end('Размер слоя')));
+      p.appendChild(slider('Поворот', -180, 180, Math.round(t.rot * 180 / Math.PI), v => { beg(); t.rot = v * Math.PI / 180; renderSmart(act); A.changed(); }, () => end('Поворот слоя')));
+    }
+  }
+}
 
 // Обрезка
 const RATIOS = [['free', 'Свободно'], ['orig', 'Оригинал'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16'], ['16:9', '16:9'], ['3:4', '3:4'], ['4:3', '4:3']];

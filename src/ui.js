@@ -597,7 +597,7 @@ function toSmart(L) {
   const s = mkCanvas(b.w, b.h); ctx2d(s).drawImage(src, -b.x, -b.y);
   L.type = 'raster'; L.text = null; L.shape = null; L.smart = { src: s, t: { cx: b.x + b.w / 2, cy: b.y + b.h / 2, sx: 1, sy: 1, rot: 0, sk: 0 } }; renderSmart(L);
 }
-function renderSmart(L, t) {
+export function renderSmart(L, t) {
   const d = A.doc; t = t || L.smart.t; const s = L.smart.src, c = mkCanvas(d.w, d.h), x = ctx2d(c);
   x.imageSmoothingQuality = 'high'; x.translate(t.cx, t.cy); x.rotate(t.rot); x.scale(t.sx, t.sy); x.drawImage(s, -s.width / 2, -s.height / 2); L.canvas = c; L.touch();
 }
@@ -760,7 +760,7 @@ function exportDialog() {
 async function saveProj() { const d = A.doc; A.busy('Сохранение…'); try { download(await saveProject(d), d.name + '.ps9'); d.dirty = false; A.tabs(); } finally { A.busy(null); } }
 export function placeFiles(files) { for (const f of files) fileToCanvas(f).then(c => placeCanvas(c, f.name.replace(/\.[^.]+$/, ''))).catch(e => A.toast(e.message)); }
 export function pasteImageFile(f) { if (!f) return; fileToCanvas(f).then(c => { if (A.doc) placeCanvas(c, 'Вставленный слой'); else { const d = new Doc(c.width, c.height, 'Из буфера'); const L = d.addLayer('Фон'); ctx2d(L.canvas).drawImage(c, 0, 0); A.addDoc(d); } }); }
-function placeCanvas(c, name) {
+export function placeCanvas(c, name) {
   const d = A.doc, before = A.snapshot(), L = d.addLayer(name), k = Math.min(1, d.w / c.width, d.h / c.height);
   L.smart = { src: c, t: { cx: d.w / 2, cy: d.h / 2, sx: k, sy: k, rot: 0 } }; renderSmart(L); A.commit('Поместить', before); A.layersChanged();
 }
