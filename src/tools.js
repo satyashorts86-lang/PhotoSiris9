@@ -1,5 +1,5 @@
 // PhotoSiris9 — tools
-import { mkCanvas, ctx2d, cloneCanvas, applySelOp, selChanged, selBounds, composite, hasSel } from './core.js';
+import { mkCanvas, ctx2d, cloneCanvas, applySelOp, selChanged, selBounds, composite, hasSel, Layer } from './core.js';
 import { hex2rgb, rgb2hsl, hsl2rgb } from './adjust.js';
 import { gblur, unsharp } from './fx.js';
 import { contentAwareFill, subjectMask } from './ai.js';
@@ -390,28 +390,72 @@ function shiftPath(P, dx, dy) { if (!P) return P; return { closed: P.closed, pts
 
 // ---------- crop ----------
 const cropTool = {
-  id: 'crop', ru: 'Рамка (кадрирование)', key: 'C', icon: ICONS.crop, cursor: 'crosshair', opts: ['ratio', 'cropApply'],
+  id: 'crop', ru: 'Рамка (кадрирование)', key: 'C', icon: ICONS.crop, cursor: 'crosshair', opts: ['ratio', 'cropShape', 'cropApply'],
   down(p) {
+    if (A.cropShape() === 'custom') { this.pts = [p]; this.r = null; this.drag = 'draw'; return; }
     if (this.r) { const h = this.hit(p); if (h) { this.drag = h; this.p0 = p; this.r0 = { ...this.r }; return; } }
     this.a = p; this.r = { x: p.x, y: p.y, w: 0, h: 0 }; this.drag = 'new';
   },
   hit(p) { const r = this.r, z = A.doc.zoom, t = (document.body.classList.contains('mui') ? 30 : 10) / z; const near = (a, b) => Math.abs(a - b) < t; const L = near(p.x, r.x), R = near(p.x, r.x + r.w), T = near(p.y, r.y), B = near(p.y, r.y + r.h); if ((L || R) && (T || B)) return (T ? 't' : 'b') + (L ? 'l' : 'r'); if (L) return 'l'; if (R) return 'r'; if (T) return 't'; if (B) return 'b'; if (p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h) return 'in'; return null; },
   move(p) {
-    if (!this.drag) return; const ratio = A.ratioValue();
+    if (!this.drag) return;
+    if (this.drag === 'draw') { const q = this.pts[this.pts.length - 1]; if (Math.hypot(p.x - q.x, p.y - q.y) * A.doc.zoom > 3) this.pts.push(p); A.redraw(); return; }
+    const ratio = A.cropRatio();
     if (this.drag === 'new') { let w = p.x - this.a.x, h = p.y - this.a.y; if (ratio) h = Math.sign(h || 1) * Math.abs(w) / ratio; this.r = { x: Math.min(this.a.x, this.a.x + w), y: Math.min(this.a.y, this.a.y + h), w: Math.abs(w), h: Math.abs(h) }; }
     else { const r = { ...this.r0 }, dx = p.x - this.p0.x, dy = p.y - this.p0.y, g = this.drag;
       if (g === 'in') { r.x += dx; r.y += dy; } if (g.includes('l')) { r.x += dx; r.w -= dx; } if (g.includes('r')) r.w += dx; if (g.includes('t')) { r.y += dy; r.h -= dy; } if (g.includes('b')) r.h += dy;
       if (ratio && g !== 'in') r.h = r.w / ratio; this.r = r; }
     A.redraw(); A.status(`Рамка ${Math.round(this.r.w)} × ${Math.round(this.r.h)} — Enter для применения`);
   },
-  up() { this.drag = null; },
-  onKey(e) { if (!this.r) return; if (e.key === 'Enter') { this.apply(); return true; } if (e.key === 'Escape') { this.r = null; A.redraw(); return true; } },
+  up() {
+    if (this.drag === 'draw') { const P = this.pts; if (P.length < 3) { this.pts = null; } else { const xs = P.map(q => q.x), ys = P.map(q => q.y), x = Math.min(...xs), y = Math.min(...ys); this.r = { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }; } A.redraw(); }
+    this.drag = null;
+  },
+  onKey(e) { if (!this.r) return; if (e.key === 'Enter') { this.apply(); return true; } if (e.key === 'Escape') { this.r = null; this.pts = null; A.redraw(); return true; } },
   dbl() { if (this.r) this.apply(); },
-  apply() { const r = this.r; this.r = null; if (r.w < 2 || r.h < 2) return A.redraw(); A.cropTo(Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h)); },
+  // outline of the chosen shape inside rect r (custom: the drawn points)
+  path(c, r, shape) {
+    const { x, y, w, h } = r, cx = x + w / 2, cy = y + h / 2;
+    if (shape === 'circle' || shape === 'oval') { c.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2); }
+    else if (shape === 'diamond') { c.moveTo(cx, y); c.lineTo(x + w, cy); c.lineTo(cx, y + h); c.lineTo(x, cy); c.closePath(); }
+    else if (shape === 'rounded') { const k = Math.min(w, h) * .12; c.roundRect(x, y, w, h, k); }
+    else if (shape === 'heart') {
+      c.moveTo(cx, y + h * .28);
+      c.bezierCurveTo(cx, y + h * .05, x + w * .02, y - h * .02, x, y + h * .3);
+      c.bezierCurveTo(x - w * .02, y + h * .55, cx - w * .1, y + h * .75, cx, y + h);
+      c.bezierCurveTo(cx + w * .1, y + h * .75, x + w * 1.02, y + h * .55, x + w, y + h * .3);
+      c.bezierCurveTo(x + w * 1.02, y - h * .02, cx, y + h * .05, cx, y + h * .28); c.closePath();
+    }
+    else if (shape === 'star') { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? .4 : 1; const px = cx + Math.cos(a) * w / 2 * rr, py = cy + h * .05 + Math.sin(a) * h / 2 * rr * 1.05; i ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); }
+    else if (shape === 'custom' && this.pts && this.pts.length > 2) { const P = this.pts; c.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) { const m = P[i - 1], q = P[i]; c.quadraticCurveTo(m.x, m.y, (m.x + q.x) / 2, (m.y + q.y) / 2); } c.closePath(); }
+    else c.rect(x, y, w, h);
+  },
+  apply() {
+    const r = this.r, shape = A.cropShape(); this.r = null;
+    if (!r || r.w < 2 || r.h < 2) { this.pts = null; return A.redraw(); }
+    const X = Math.round(r.x), Y = Math.round(r.y), W = Math.round(r.w), H = Math.round(r.h);
+    if (shape === 'rect' || shape === 'square') { this.pts = null; return A.cropTo(X, Y, W, H); }
+    const d = A.doc, before = A.snapshot();
+    // shape mask in new document coordinates
+    const m = mkCanvas(W, H), mc = ctx2d(m); mc.translate(-X, -Y); mc.fillStyle = '#000'; mc.beginPath(); this.path(mc, r, shape); mc.fill();
+    this.pts = null;
+    A.cropTo(X, Y, W, H, true);
+    // all top-level layers go into a group whose mask is the shape (layers stay editable)
+    const G = new Layer(d, 'Обрезка: ' + ({ circle: 'круг', oval: 'овал', diamond: 'ромб', heart: 'сердце', star: 'звезда', rounded: 'скругление', custom: 'своя форма' }[shape] || shape), 'group');
+    for (const L of d.layers) if (L.parent == null) L.parent = G.id;
+    G.mask = m; d.layers.push(G); d.active = G.id;
+    A.commit('Обрезка фигурой', before); A.layersChanged(); A.fit();
+    A.opts.cropShape = 'rect'; A.saveOpts();
+    A.toast('Готово! Сохраняйте в PNG — фон за фигурой будет прозрачным', 3500);
+  },
   overlay(c, z) {
-    if (!this.r) return; const r = this.r, d = A.doc; c.save(); c.fillStyle = 'rgba(0,0,0,.55)';
-    c.beginPath(); c.rect(-1e5, -1e5, 2e5, 2e5); c.rect(r.x, r.y + r.h, r.w, -r.h); c.fill('evenodd');
-    c.strokeStyle = '#fff'; c.lineWidth = 1.5 / z; c.strokeRect(r.x, r.y, r.w, r.h); c.lineWidth = .7 / z; c.globalAlpha = .6;
+    const d = A.doc, shape = A.cropShape();
+    if (shape === 'custom' && this.pts && this.pts.length > 1 && !this.r) { c.save(); c.strokeStyle = '#fff'; c.lineWidth = 2.5 / z; c.setLineDash([8 / z, 6 / z]); c.beginPath(); c.moveTo(this.pts[0].x, this.pts[0].y); for (const q of this.pts) c.lineTo(q.x, q.y); c.stroke(); c.restore(); return; }
+    if (!this.r) return; const r = this.r; c.save(); c.fillStyle = 'rgba(0,0,0,.55)';
+    c.beginPath(); c.rect(-1e5, -1e5, 2e5, 2e5); this.path(c, r, shape); c.fill('evenodd');
+    c.strokeStyle = '#fff'; c.lineWidth = 2 / z; c.beginPath(); this.path(c, r, shape); c.stroke();
+    if (shape === 'custom') { c.restore(); return; }
+    c.lineWidth = 1 / z; c.globalAlpha = .45; c.strokeRect(r.x, r.y, r.w, r.h); c.lineWidth = .7 / z;
     for (let i = 1; i < 3; i++) { c.beginPath(); c.moveTo(r.x + r.w * i / 3, r.y); c.lineTo(r.x + r.w * i / 3, r.y + r.h); c.moveTo(r.x, r.y + r.h * i / 3); c.lineTo(r.x + r.w, r.y + r.h * i / 3); c.stroke(); }
     c.globalAlpha = 1; c.fillStyle = '#fff'; const hs = 8 / z; for (const [x, y] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h], [r.x + r.w / 2, r.y], [r.x + r.w / 2, r.y + r.h], [r.x, r.y + r.h / 2], [r.x + r.w, r.y + r.h / 2]]) c.fillRect(x - hs / 2, y - hs / 2, hs, hs);
     c.restore();

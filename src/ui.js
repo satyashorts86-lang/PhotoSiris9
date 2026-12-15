@@ -102,6 +102,7 @@ const OPT = {
   spongeMode: () => sel('Режим', 'spongeMode', [['desat', 'Снизить насыщ.'], ['sat', 'Повысить насыщ.']]),
   selMode: () => segm('selMode', [['new', 'Новая'], ['add', '+'], ['sub', '−'], ['inter', '∩']]),
   ratio: () => sel('Пропорции', 'ratio', [['free', 'Свободные'], ['orig', 'Оригинал'], ['1:1', '1:1'], ['4:3', '4:3'], ['3:2', '3:2'], ['16:9', '16:9'], ['9:16', '9:16'], ['4:5', '4:5']]),
+  cropShape: () => sel('Форма', 'cropShape', CROP_SHAPES.map(([k, t]) => [k, t])),
   cropApply: () => btn('✓ Применить', () => { const t = A.tool; if (t.r) t.apply(); }),
   gradType: () => segm('gradType', [['linear', 'Линейный'], ['radial', 'Радиальный'], ['angle', 'Угловой'], ['reflected', 'Зеркальный'], ['diamond', 'Ромб']]),
   gradColors: () => sel('Цвета', 'gradColors', [['fgbg', 'Основной → фоновый'], ['fgtrans', 'Основной → прозрачный'], ['bw', 'Чёрный → белый']]),
@@ -131,6 +132,7 @@ function fontSel() {
   const more = h(`<button class="btn sm" title="Все бесплатные шрифты Google Fonts">Все шрифты…</button>`); more.onclick = e => { e.preventDefault(); pickFont(A.opts.font, v => { apply(v); buildOptions(); refreshPanels(); }, A); };
   const wrap = h('<span class="optgrp"></span>'); wrap.appendChild(w); wrap.appendChild(more); return wrap;
 }
+export const CROP_SHAPES = [['rect', '▭ Прямоугольник'], ['circle', '● Круг'], ['oval', '⬭ Овал'], ['square', '■ Квадрат'], ['rounded', '▢ Скруглённый'], ['diamond', '◆ Ромб'], ['heart', '♥ Сердце'], ['star', '★ Звезда'], ['custom', '✎ Своя форма']];
 const SYS_FONTS = ['Inter', 'Arial', 'Helvetica', 'Segoe UI', 'Roboto', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Lobster', 'Montserrat', 'Open Sans', 'PT Sans', 'PT Serif', 'Noto Sans', 'Noto Serif', 'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy'];
 let userFonts = [];
 function fontList() { const r = recentFonts().filter(f => !userFonts.includes(f)); return [...userFonts, ...r, ...SYS_FONTS.filter(f => !userFonts.includes(f) && !r.includes(f))]; }

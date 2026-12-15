@@ -42,6 +42,8 @@ A.busy = m => { $('#busy').classList.toggle('on', !!m); $('#busyText').textConte
 A.setFG = c => { A.fg = c; UI.refreshColors(); };
 A.setBG = c => { A.bg = c; UI.refreshColors(); };
 A.saveOpts = () => localStorage.setItem('ps9_opts', JSON.stringify(A.opts));
+A.cropShape = () => A.opts.cropShape || 'rect';
+A.cropRatio = () => ['circle', 'square', 'star'].includes(A.cropShape()) ? 1 : A.ratioValue();
 A.ratioValue = () => { const r = A.opts.ratio; if (!r || r === 'free') return 0; if (r === 'orig') return A.doc.w / A.doc.h; const [a, b] = r.split(':').map(Number); return a / b; };
 A.layerAt = p => { const d = A.doc, x = Math.floor(p.x), y = Math.floor(p.y); if (x < 0 || y < 0 || x >= d.w || y >= d.h) return null;
   for (let i = d.layers.length - 1; i >= 0; i--) { const L = d.layers[i]; if (!d.isVisible(L) || L.type === 'adjust' || L.type === 'group') continue;
@@ -67,12 +69,12 @@ A.snapDelta = (L, dx, dy) => {
   for (const e of edgesY) for (const y of ys) if (Math.abs(e - y) < t && by === null) by = y - e;
   return { dx: dx + (bx || 0), dy: dy + (by || 0) };
 };
-A.cropTo = (x, y, w, h) => {
-  const d = A.doc, before = A.snapshot();
+A.cropTo = (x, y, w, h, noCommit) => {
+  const d = A.doc, before = noCommit ? null : A.snapshot();
   const sh = cv => { const n = mkCanvas(w, h); ctx2d(n).drawImage(cv, -x, -y); return n; };
   for (const L of d.layers) { L.canvas = sh(L.canvas); if (L.mask) L.mask = sh(L.mask); if (L.text) { L.text.x -= x; L.text.y -= y; } if (L.shape) { L.shape.x -= x; L.shape.y -= y; } L.touch(); }
   if (d.sel) d.sel = sh(d.sel); d.w = w; d.h = h; d.guides = []; selChanged(d);
-  A.commit('Кадрирование', before); A.fit();
+  if (!noCommit) { A.commit('Кадрирование', before); A.fit(); }
 };
 A.editText = (L, isNew) => UI.editText(L, isNew);
 A.zoomAt = (f, sx, sy) => { const d = A.doc; if (!d) return; const nz = Math.max(.02, Math.min(64, d.zoom * f)); d.px = sx - (sx - d.px) * nz / d.zoom; d.py = sy - (sy - d.py) * nz / d.zoom; d.zoom = nz; A.redraw(); UI.zoomLabel(); };

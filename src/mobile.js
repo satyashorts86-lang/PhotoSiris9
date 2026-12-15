@@ -4,7 +4,7 @@ import { pickFont, recentFonts, fontCount } from './fonts.js';
 import { mkCanvas, ctx2d, cloneCanvas, composite } from './core.js';
 import { runAdjust, defaults } from './adjust.js';
 import { FX, fxDefaults } from './fx.js';
-import { AX, cmd } from './ui.js';
+import { AX, cmd, CROP_SHAPES } from './ui.js';
 import { exportImage, download, saveProject } from './io.js';
 import { showReport } from './report.js';
 import { avatarHtml } from './account.js';
@@ -312,19 +312,22 @@ async function oneShot(label, fn) { await commitPending(); try { await fn(); } c
 const RATIOS = [['free', 'Свободно'], ['orig', 'Оригинал'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16'], ['16:9', '16:9'], ['3:4', '3:4'], ['4:3', '4:3']];
 function initCrop() {
   const d = A.doc, t = A.tool; if (!d || t.id !== 'crop') return;
-  const r = A.ratioValue(); let w = d.w, hh = d.h;
+  t.pts = null; if (A.cropShape() === 'custom') { t.r = null; A.redraw(); return; }
+  const r = A.cropRatio(); let w = d.w, hh = d.h;
   if (r) { if (w / hh > r) w = hh * r; else hh = w / r; }
   t.r = { x: (d.w - w) / 2, y: (d.h - hh) / 2, w, h: hh }; A.redraw();
 }
 function pCrop(p) {
-  p.appendChild(chips(RATIOS, A.opts.ratio || 'free', k => { A.opts.ratio = k; A.saveOpts(); initCrop(); renderPanel(); }, 'cats'));
+  const shp = A.cropShape();
+  p.appendChild(chips(CROP_SHAPES, shp, k => { A.opts.cropShape = k; A.saveOpts(); initCrop(); renderPanel(); }, 'cats shapes'));
+  if (!['circle', 'square', 'star', 'custom'].includes(shp)) p.appendChild(chips(RATIOS, A.opts.ratio || 'free', k => { A.opts.ratio = k; A.saveOpts(); initCrop(); renderPanel(); }, 'cats'));
   p.appendChild(btnRow([
     ['Повернуть', IC.rotate, () => { cmd('rot90'); initCrop(); }],
     ['Отразить', IC.flip, () => { cmd('flipH'); }],
     ['Сбросить', IC.x, () => initCrop()],
-    ['Применить', IC.check, () => { const t = A.tool; if (t.id === 'crop' && t.r) { t.apply(); setTimeout(() => { initCrop(); A.fit(); }, 50); } }, true],
+    ['Применить', IC.check, () => { const t = A.tool; if (t.id === 'crop' && t.r) { t.apply(); setTimeout(() => { initCrop(); A.fit(); renderPanel(); }, 50); } }, true],
   ]));
-  p.appendChild(h('<div class="mhint">Тяните за углы и края рамки, внутри — чтобы сдвинуть.</div>'));
+  p.appendChild(h(`<div class="mhint">${shp === 'custom' ? 'Обведите пальцем нужную область, затем «Применить». Обвести заново — просто проведите ещё раз.' : 'Тяните за углы и края рамки, внутри — чтобы сдвинуть.'}</div>`));
 }
 
 // Эффекты
