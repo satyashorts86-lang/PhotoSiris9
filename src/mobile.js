@@ -198,7 +198,7 @@ function saveSheet() {
 function moreSheet() {
   const u = A.account.user();
   sheet('PhotoSiris9', [
-    u ? ['Аккаунт: ' + u.name, () => A.account.dialog(), u.email] : ['Войти через Google', () => A.account.signIn(), 'Тот же аккаунт, что в SiriS'],
+    u ? ['Аккаунт: ' + u.name, () => A.account.dialog(), u.email] : ['Войти через Google', () => A.account.signIn(), 'Проекты в облаке на всех устройствах'],
     ['Мои проекты ☁', () => A.cloud.projects(), 'Проекты из облака'],
     '-',
     ['Открыть другое фото', () => $('#fileIn').click()],

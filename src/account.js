@@ -1,8 +1,8 @@
-// PhotoSiris9 — Google sign-in through Supabase Auth (the same account system as the SiriS player)
+// PhotoSiris9 — Google sign-in through its own Supabase project (photosiris9)
 // Browser: redirect back to the page. Android: system browser + deep link com.photosiris9.app://auth.
 // Windows: system browser + a one-time local page at http://127.0.0.1:53682/auth handled by the desktop shell.
-export const SB = 'https://ilfeuldlqjnjmmueukpe.supabase.co';
-export const KEY = 'sb_publishable_c2GADXRcomrpE8po46opcQ_g5CBkqMZ';
+export const SB = 'https://kpslpahpsazbwifmteqd.supabase.co';
+export const KEY = 'sb_publishable_MIzIHNndbQ0CGIitxSBPLg_ko3bS28I';
 const LS = 'ps9_session';
 const APP_REDIRECT = 'com.photosiris9.app://auth';
 let A, session = null, listeners = [];
