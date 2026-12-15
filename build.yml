@@ -57,6 +57,7 @@ jobs:
         run: |
           npm install
           npx cap add android
+          node patch-android.mjs
           npx capacitor-assets generate --android --iconBackgroundColor '#14151c' --splashBackgroundColor '#0d0e12' || true
           npx cap sync android
           cd android
