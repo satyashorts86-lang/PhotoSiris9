@@ -7,6 +7,7 @@ import { openFile, kvGet, kvSet, kvDel, saveProject, openProject } from './io.js
 import * as UI from './ui.js';
 import { initAssistant } from './assistant.js';
 import { initMobile } from './mobile.js';
+import { initAccount } from './account.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), vctx = view.getContext('2d');
@@ -301,6 +302,7 @@ if (window.ps9desktop) window.ps9desktop.onOpenFile((name, buf) => A.openFiles([
 UI.init(A);
 initAssistant(A);
 initReport(A);
+initAccount(A);
 initMobile(A);
 { const t0 = A.tool.id; A.tool = null; A.setTool(t0); }
 recover();

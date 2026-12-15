@@ -6,6 +6,7 @@ import { FX, fxDefaults } from './fx.js';
 import { AX, cmd } from './ui.js';
 import { exportImage, download, saveProject } from './io.js';
 import { showReport } from './report.js';
+import { avatarHtml } from './account.js';
 
 let A, on = false, tab = 'looks', pending = null, baseSmall = null, baseDoc = null, baseH = -2, origs = new WeakMap(), thumbsJob = 0;
 const $ = s => document.querySelector(s);
@@ -140,8 +141,8 @@ function targetLayer() {
 const TABS = [['looks', 'Фильтры', IC.looks], ['adjust', 'Коррекция', IC.adjust], ['heal', 'Ретушь', IC.heal], ['crop', 'Обрезка', IC.crop], ['fx', 'Эффекты', IC.fx], ['text', 'Текст', IC.text], ['ai', 'ИИ', IC.ai]];
 function build() {
   const top = h(`<div id="mtop">
-    <button class="mb" data-a="home" title="К началу">${IC.back}</button>
-    <span class="mt-title">PS9</span><span class="sp"></span>
+    <button class="mb dd" data-a="home" title="К началу">${IC.back}</button>
+    <span class="mt-title">PS9</span><span class="sp"></span><button class="mb acc" data-a="acc" title="Аккаунт"></button>
     <button class="mb dd" data-a="undo" title="Отменить">${IC.undo}</button><button class="mb dd" data-a="redo" title="Повторить">${IC.redo}</button>
     <button class="mb dd" data-a="auto" title="Автоулучшение">${IC.magic}</button><button class="mb dd" data-a="cmp" title="Удерживайте — показать оригинал">${IC.compare}</button>
     <button class="mb ai" data-a="assist" title="Помощник ИИ">${IC.spark}</button>
@@ -164,6 +165,7 @@ async function topAction(a) {
     case 'assist': await commitPending(); A.openAssistant(); break;
     case 'save': await commitPending(); saveSheet(); break;
     case 'more': await commitPending(); moreSheet(); break;
+    case 'acc': A.account.dialog(); break;
   }
 }
 function sheet(title, items) {
@@ -192,7 +194,10 @@ function saveSheet() {
   ]);
 }
 function moreSheet() {
+  const u = A.account.user();
   sheet('PhotoSiris9', [
+    u ? ['Аккаунт: ' + u.name, () => A.account.dialog(), u.email] : ['Войти через Google', () => A.account.signIn(), 'Тот же аккаунт, что в SiriS'],
+    '-',
     ['Открыть другое фото', () => $('#fileIn').click()],
     ['Новый холст', () => cmd('new')],
     ['Создать изображение по тексту (ИИ)', () => cmd('aiGenerate')],
@@ -390,6 +395,8 @@ export function initMobile(app) {
   A = app;
   A.setMobileUI = setMode;
   build();
+  const accB = $('#mtop [data-a=acc]'), paintAcc = u => { accB.innerHTML = avatarHtml(u, 26); };
+  A.account.onUser(paintAcc); paintAcc(A.account.user());
   // remember the original photo for "compare", refresh the panel when the document changes
   const sd = A.setDoc; A.setDoc = d => { if (pending) { pending = null; A._preview = null; } sd(d); if (d && !origs.has(d)) origs.set(d, scaled(composite(d), 1600).c); if (on) { if (d) setTab(tab); else renderPanel(); } };
   const und = A.undo; A.undo = () => { und(); if (on) renderPanel(); };

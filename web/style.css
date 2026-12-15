@@ -294,3 +294,13 @@ body.mui.mnodoc #mbot, body.mui.mnodoc #mtop .dd, body.mui.asopen #mbot { displa
 .msheet button:active { background: var(--bg3); }
 .msheet hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px; }
 .msheet .cancel { text-align: center; align-items: center; margin-top: 6px; background: var(--bg3); font-weight: 650; }
+
+/* ---------- account ---------- */
+.ava { border-radius: 50%; object-fit: cover; display: inline-block; vertical-align: middle; }
+.ava.ini { display: inline-grid; place-items: center; background: var(--grad); color: #fff; font-weight: 700; font-size: 12px; width: 24px; height: 24px; }
+.accbtn { padding: 0; }
+.dlg.acc { width: min(400px, 94vw); }
+.accrow { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.accrow .ava.ini { width: 56px !important; height: 56px !important; font-size: 24px; }
+.accrow .nm { font-size: 16px; font-weight: 700; }
+.gbtn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 44px; background: #fff !important; color: #1f1f1f !important; border-radius: 10px; font-weight: 600; font-size: 14px; }
