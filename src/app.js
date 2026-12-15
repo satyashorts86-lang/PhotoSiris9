@@ -6,6 +6,7 @@ import { pathToCanvasPath, textBox, renderText } from './render.js';
 import { openFile, kvGet, kvSet, kvDel, saveProject, openProject } from './io.js';
 import * as UI from './ui.js';
 import { initAssistant } from './assistant.js';
+import { initMobile } from './mobile.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), vctx = view.getContext('2d');
@@ -139,7 +140,7 @@ function draw() {
   vctx.save(); vctx.shadowColor = 'rgba(0,0,0,.45)'; vctx.shadowBlur = 18; vctx.fillStyle = '#fff'; vctx.fillRect(0, 0, d.w, d.h); vctx.restore();
   vctx.save(); vctx.scale(1 / d.zoom, 1 / d.zoom); vctx.fillStyle = checkerPat(); vctx.fillRect(0, 0, d.w * d.zoom, d.h * d.zoom); vctx.restore();
   vctx.imageSmoothingEnabled = d.zoom < 2; vctx.imageSmoothingQuality = 'high';
-  vctx.drawImage(A._comp, 0, 0);
+  vctx.drawImage(A._showOrig || A._preview || A._comp, 0, 0, d.w, d.h); // mobile UI: live preview / hold-to-compare
   const z = d.zoom;
   // quick mask
   if (A.quickMask) {
@@ -300,6 +301,7 @@ if (window.ps9desktop) window.ps9desktop.onOpenFile((name, buf) => A.openFiles([
 UI.init(A);
 initAssistant(A);
 initReport(A);
+initMobile(A);
 { const t0 = A.tool.id; A.tool = null; A.setTool(t0); }
 recover();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });

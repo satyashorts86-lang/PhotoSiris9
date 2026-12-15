@@ -395,7 +395,7 @@ const cropTool = {
     if (this.r) { const h = this.hit(p); if (h) { this.drag = h; this.p0 = p; this.r0 = { ...this.r }; return; } }
     this.a = p; this.r = { x: p.x, y: p.y, w: 0, h: 0 }; this.drag = 'new';
   },
-  hit(p) { const r = this.r, z = A.doc.zoom, t = 10 / z; const near = (a, b) => Math.abs(a - b) < t; const L = near(p.x, r.x), R = near(p.x, r.x + r.w), T = near(p.y, r.y), B = near(p.y, r.y + r.h); if ((L || R) && (T || B)) return (T ? 't' : 'b') + (L ? 'l' : 'r'); if (L) return 'l'; if (R) return 'r'; if (T) return 't'; if (B) return 'b'; if (p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h) return 'in'; return null; },
+  hit(p) { const r = this.r, z = A.doc.zoom, t = (document.body.classList.contains('mui') ? 30 : 10) / z; const near = (a, b) => Math.abs(a - b) < t; const L = near(p.x, r.x), R = near(p.x, r.x + r.w), T = near(p.y, r.y), B = near(p.y, r.y + r.h); if ((L || R) && (T || B)) return (T ? 't' : 'b') + (L ? 'l' : 'r'); if (L) return 'l'; if (R) return 'r'; if (T) return 't'; if (B) return 'b'; if (p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h) return 'in'; return null; },
   move(p) {
     if (!this.drag) return; const ratio = A.ratioValue();
     if (this.drag === 'new') { let w = p.x - this.a.x, h = p.y - this.a.y; if (ratio) h = Math.sign(h || 1) * Math.abs(w) / ratio; this.r = { x: Math.min(this.a.x, this.a.x + w), y: Math.min(this.a.y, this.a.y + h), w: Math.abs(w), h: Math.abs(h) }; }

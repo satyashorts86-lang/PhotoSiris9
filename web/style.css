@@ -235,3 +235,62 @@ body.asopen #app { width: calc(100vw - min(400px, 100vw)); }
   body.asopen #app { width: 100vw; height: 52vh; height: 52dvh; }
   #assist { top: auto; left: 0; right: 0; bottom: 0; width: 100vw; height: 48vh; height: 48dvh; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -12px 30px rgba(0,0,0,.4); }
 }
+
+/* ---------- mobile interface (body.mui) ---------- */
+#mtop, #mbot { display: none; }
+body.mui #app { grid-template-rows: 52px 1fr auto; }
+body.mui #top, body.mui #optbar, body.mui #status, body.mui #toolbar, body.mui #dock, body.mui #splitter, body.mui #tabs, body.mui #floats { display: none !important; }
+body.mui #work { grid-template-columns: minmax(0, 1fr); }
+body.mui #center { grid-template-rows: 1fr; }
+body.mui #mtop { display: flex; align-items: center; gap: 2px; padding: 0 6px; background: var(--bg1); border-bottom: 1px solid var(--line); }
+body.mui #mbot { display: block; background: var(--bg1); border-top: 1px solid var(--line); }
+body.mui.mnodoc #mbot, body.mui.mnodoc #mtop .dd, body.mui.asopen #mbot { display: none; }
+#mtop .mt-title { font-weight: 800; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 17px; margin-left: 2px; }
+#mtop .sp { flex: 1; }
+#mtop .mb { width: 42px; height: 42px; border: 0; border-radius: 12px; background: transparent; color: var(--fg); display: grid; place-items: center; padding: 0; }
+#mtop .mb svg { width: 22px; height: 22px; }
+#mtop .mb:active, #mtop .mb.on { background: var(--bg3); }
+#mtop .mb.ai { color: var(--accent2); }
+#mpanel { padding: 8px 0 4px; min-height: 118px; display: flex; flex-direction: column; gap: 8px; justify-content: flex-end; }
+#mtabs { display: flex; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+#mtabs::-webkit-scrollbar, .mstrip::-webkit-scrollbar, .mchips::-webkit-scrollbar, .mtools::-webkit-scrollbar { display: none; }
+#mtabs button { flex: 1 0 56px; border: 0; background: transparent; color: var(--fg2); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 9px; font-size: 11px; }
+#mtabs button svg { width: 23px; height: 23px; }
+#mtabs button.on { color: var(--accent2); }
+#mtabs button.on svg { filter: drop-shadow(0 0 6px rgba(34,211,238,.45)); }
+.mchips { display: flex; gap: 6px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; }
+.mchips button { flex: none; border: 1px solid var(--line); background: var(--bg2); color: var(--fg2); border-radius: 16px; padding: 6px 12px; font-size: 13px; }
+.mchips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mchips.cats button { border: 0; background: transparent; padding: 4px 8px; font-weight: 650; letter-spacing: .3px; text-transform: uppercase; font-size: 12px; }
+.mchips.cats button.on { background: transparent; color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent2); border-radius: 0; }
+.mchips.adj button.mod:not(.on) { border-color: var(--accent2); color: var(--fg); }
+.mstrip { display: flex; gap: 8px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; }
+.mstrip .lk { flex: none; width: 76px; border: 0; background: transparent; color: var(--fg2); padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
+.mstrip .lk canvas { width: 76px; height: 76px; border-radius: 10px; background: var(--bg3); border: 2px solid transparent; display: block; }
+.mstrip .lk.on canvas { border-color: var(--accent2); }
+.mstrip .lk.on { color: var(--fg); font-weight: 650; }
+.mslider { display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+.mslider .lb { font-size: 12px; color: var(--fg2); min-width: 78px; }
+.mslider .vv { font-size: 12px; min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.mslider input[type=range] { flex: 1; height: 32px; accent-color: var(--accent2); }
+.mtools { display: flex; gap: 4px; overflow-x: auto; padding: 0 8px; scrollbar-width: none; }
+.mtools button { flex: none; min-width: 70px; border: 0; background: transparent; color: var(--fg2); display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 4px; font-size: 12px; border-radius: 12px; }
+.mtools button svg { width: 26px; height: 26px; padding: 9px; box-sizing: content-box; border-radius: 50%; background: var(--bg3); color: var(--fg); }
+.mtools button.on { color: var(--fg); }
+.mtools button.on svg { background: var(--grad); color: #fff; }
+.mhint { font-size: 12px; color: var(--fg3); padding: 0 14px; line-height: 1.4; }
+.mtext { display: flex; gap: 6px; padding: 0 10px; }
+.mtext input { flex: 1; min-width: 0; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); padding: 0 12px; font-size: 15px; -webkit-user-select: text; user-select: text; }
+.mtext button { flex: none; height: 40px; border: 0; border-radius: 10px; padding: 0 14px; background: var(--grad); color: #fff; font-weight: 650; }
+.mtext .mnew { background: var(--bg3); color: var(--fg); }
+.mcolors { display: flex; gap: 10px; padding: 0 12px; overflow-x: auto; }
+.mcolors button { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); }
+.mcolors button.on { outline: 2px solid var(--accent2); outline-offset: 2px; }
+#modal.sheetm { place-items: end stretch; }
+.msheet { width: 100%; max-width: 560px; margin: 0 auto; background: var(--bg1); border-radius: 18px 18px 0 0; padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+.msheet .msh { text-align: center; color: var(--fg3); font-size: 12px; padding: 8px; }
+.msheet button { border: 0; background: transparent; text-align: left; padding: 13px 14px; font-size: 15px; border-radius: 12px; display: flex; flex-direction: column; }
+.msheet button small { color: var(--fg3); font-size: 12px; margin-top: 2px; }
+.msheet button:active { background: var(--bg3); }
+.msheet hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px; }
+.msheet .cancel { text-align: center; align-items: center; margin-top: 6px; background: var(--bg3); font-weight: 650; }
