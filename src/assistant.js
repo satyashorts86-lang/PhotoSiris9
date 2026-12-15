@@ -200,7 +200,7 @@ async function send(text) {
           results.push({ type: 'tool_result', tool_use_id: c.id, content: cont }); st.className = 'step ok';
           if (!['look', 'get_state'].includes(c.name)) changed = true;
         } catch (e) {
-          console.error(e); results.push({ type: 'tool_result', tool_use_id: c.id, content: [{ type: 'text', text: 'Ошибка: ' + e.message }], is_error: true });
+          console.warn(e); results.push({ type: 'tool_result', tool_use_id: c.id, content: [{ type: 'text', text: 'Ошибка: ' + e.message }], is_error: true });
           st.className = 'step err'; st.title = e.message;
         }
       }

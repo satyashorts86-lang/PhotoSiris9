@@ -5,6 +5,7 @@ import { ADJ, defaults, runAdjust, histogram, hex2rgb, rgb2hex, rgb2hsl, hsl2rgb
 import { FX, fxDefaults, gblur } from './fx.js';
 import { renderText, renderShape, textBox, fontCss, pathToCanvasPath, shapePath } from './render.js';
 import { exportImage, download, saveProject, fileToCanvas, kvGet, kvSet, maskToAlpha } from './io.js';
+import { showReport, action as logAction } from './report.js';
 import { contentAwareFill, subjectMask, upscale, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken } from './ai.js';
 
 let A; const $ = s => document.querySelector(s);
@@ -856,6 +857,7 @@ export function contextMenu(e) {
 
 // all commands
 export function cmd(c) {
+  logAction('Команда: ' + c);
   const d = A.doc; const L = d && d.act;
   const NEED_DOC = !['new', 'open', 'aiGenerate', 'aiSettings', 'shortcuts', 'about', 'uiFont', 'loadFont', 'resetLayout', 'theme', 'fullscreen'].includes(c);
   if (NEED_DOC && !need()) return;
@@ -1010,7 +1012,7 @@ const MENUS = [
   ['ИИ', [['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Помощник ИИ…', () => A.openAssistant && A.openAssistant()], ['Настройки ИИ…', () => cmd('aiSettings')]]],
   ['Просмотр', [['Увеличить', () => cmd('zoomIn'), 'Ctrl++'], ['Уменьшить', () => cmd('zoomOut'), 'Ctrl+−'], ['Показать во весь экран', () => cmd('zoomFit'), 'Ctrl+0'], ['100%', () => cmd('zoom100'), 'Ctrl+1'], '-', ['Линейки', () => cmd('rulers'), 'Ctrl+R', () => A.view.rulers], ['Сетка', () => cmd('grid'), "Ctrl+'", () => A.view.grid], ['Шаг сетки…', () => cmd('gridSize')], ['Направляющие', () => cmd('guides'), 'Ctrl+;', () => A.view.guides], ['Новая направляющая…', () => cmd('newGuide')], ['Удалить направляющие', () => cmd('clearGuides')], ['Привязка', () => cmd('snap'), 'Shift+Ctrl+;', () => A.view.snap], ['Края выделения', () => cmd('edges'), 'Ctrl+H', () => A.view.edges], '-', ['Цветопроба CMYK', () => cmd('proof'), 'Ctrl+Y', () => A.view.proof], ['Полноэкранный режим', () => cmd('fullscreen'), 'F11']]],
   ['Окно', () => [...PANEL_DEFS.map(([id, n]) => [n, () => { const s = layoutState(); s.hidden[id] = !s.hidden[id]; s.collapsed[id] = false; saveLayout(s); buildDock(); refreshPanels(); }, null, () => !layoutState().hidden[id]]), '-', ['Сбросить рабочую среду', () => cmd('resetLayout')], ['Шрифт интерфейса…', () => cmd('uiFont')], ['Добавить шрифт для текста…', () => cmd('loadFont')], ['Тёмная / светлая тема', () => cmd('theme')]]],
-  ['Справка', [['Горячие клавиши', () => cmd('shortcuts')], ['О программе PhotoSiris9', () => cmd('about')]]],
+  ['Справка', [['Отчёт об ошибках…', () => showReport(download)], '-', ['Горячие клавиши', () => cmd('shortcuts')], ['О программе PhotoSiris9', () => cmd('about')]]],
 ];
 function buildMenubar() {
   const mb = $('#menubar'); mb.innerHTML = '';

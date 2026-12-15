@@ -1,4 +1,5 @@
 // PhotoSiris9 — main application: viewport, input, toolbar, documents
+import { initReport } from './report.js'; // first: catches errors from everything below
 import { Doc, mkCanvas, ctx2d, cloneCanvas, composite, snapLayers, pushHistory, undo, redo, selEdges, selChanged, BLEND, hasSel } from './core.js';
 import { TOOLS, GROUPS, bindApp, ICONS } from './tools.js';
 import { pathToCanvasPath, textBox, renderText } from './render.js';
@@ -298,6 +299,7 @@ if (window.ps9desktop) window.ps9desktop.onOpenFile((name, buf) => A.openFiles([
 // ---------- start ----------
 UI.init(A);
 initAssistant(A);
+initReport(A);
 { const t0 = A.tool.id; A.tool = null; A.setTool(t0); }
 recover();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
