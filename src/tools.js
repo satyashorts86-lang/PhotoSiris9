@@ -2,7 +2,7 @@
 import { mkCanvas, ctx2d, cloneCanvas, applySelOp, selChanged, selBounds, composite, hasSel, Layer } from './core.js';
 import { hex2rgb, rgb2hsl, hsl2rgb } from './adjust.js';
 import { gblur, unsharp } from './fx.js';
-import { contentAwareFill, subjectMask } from './ai.js';
+import { contentAwareFill, subjectMask, removeWatermark } from './ai.js';
 import { renderText, textBox, shapePath, pathToCanvasPath } from './render.js';
 
 let A = null; export function bindApp(app) { A = app; }
@@ -229,6 +229,7 @@ export const ICONS = {
   object: I('<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2"/><circle cx="12" cy="10" r="3"/><path d="M7 19c1-3 3-4 5-4s4 1 5 4"/>'),
   crop: I('<path d="M6 2v16h16M2 6h16v16"/>'),
   eyedrop: I('<path d="M16 3l5 5-3 3-5-5zM13 6L4 15l-1 6 6-1 9-9"/>'),
+  watermark: I('<rect x="3" y="6" width="18" height="12" rx="2" stroke-dasharray="3 2"/><path d="M8 10l2 4 2-3 2 3 2-4"/>'),
   spot: I('<path d="M5 19L19 5"/><rect x="8" y="8" width="8" height="8" rx="2" transform="rotate(45 12 12)"/><circle cx="18" cy="18" r="1.5"/>'),
   heal: I('<rect x="3" y="8" width="18" height="8" rx="4" transform="rotate(-45 12 12)"/><path d="M10 10h.01M14 14h.01M12 12h.01"/>'),
   patch: I('<path d="M4 8c3-4 9-4 12 0s2 10-4 11-10-6-8-11z"/>'),
@@ -589,6 +590,25 @@ const penTool = {
 const handTool = { id: 'hand', ru: 'Рука', key: 'H', icon: ICONS.hand, cursor: 'grab', opts: [], down(p, e) { this.s = { x: e.clientX, y: e.clientY, px: A.doc.px, py: A.doc.py }; }, move(p, e) { if (!this.s) return; A.doc.px = this.s.px + e.clientX - this.s.x; A.doc.py = this.s.py + e.clientY - this.s.y; A.redraw(); }, up() { this.s = null; } };
 const zoomTool = { id: 'zoom', ru: 'Масштаб', key: 'Z', icon: ICONS.zoom, cursor: 'zoom-in', opts: ['zoomActions'], down(p, e) { A.zoomAt(e.altKey ? 1 / 1.5 : 1.5, e.offsetX, e.offsetY); } };
 
+
+// watermark remover: drag a box over the watermark -> its strokes are found and filled from the surroundings
+const watermarkTool = {
+  id: 'watermark', ru: 'Убрать водяной знак', key: 'J', icon: null, cursor: 'crosshair', opts: ['wmPrecise'],
+  down(p) { this.a = p; this.b = p; A.redraw(); },
+  move(p) { if (!this.a) return; this.b = p; A.redraw(); },
+  rect() { return { x: Math.min(this.a.x, this.b.x), y: Math.min(this.a.y, this.b.y), w: Math.abs(this.b.x - this.a.x), h: Math.abs(this.b.y - this.a.y) }; },
+  async up() {
+    if (!this.a) return; const r = this.rect(); this.a = null; A.redraw();
+    if (r.w < 4 || r.h < 4) return A.toast('Обведите водяной знак рамкой — потяните пальцем или мышью');
+    const T = paintTarget(); if (!T) return; if (T.kind !== 'layer') return A.toast('Выберите обычный слой с фото');
+    const before = A.snapshot();
+    A.busy('Убираю водяной знак…'); await new Promise(res => setTimeout(res, 30));
+    try { const msg = await removeWatermark(T.cv, [r], A.opts.wmPrecise !== false, f => A.busy('Убираю водяной знак… ' + Math.round(f * 100) + '%')); A.changed(T); A.commit('Убрать водяной знак', before); A.toast(msg + '. Если остался след — обведите его ещё раз', 3500); }
+    catch (e) { A.toast(e.message, 4000); } finally { A.busy(null); }
+  },
+  overlay(c, z) { if (!this.a) return; const r = this.rect(); c.save(); c.fillStyle = 'rgba(59,130,246,.18)'; c.fillRect(r.x, r.y, r.w, r.h); c.lineWidth = 2 / z; c.setLineDash([6 / z, 4 / z]); c.strokeStyle = '#3b82f6'; c.strokeRect(r.x, r.y, r.w, r.h); c.restore(); },
+};
+watermarkTool.icon = ICONS.watermark;
 export const TOOLS = [
   moveTool,
   marqueeTool('marquee', 'Прямоугольная область', 'M', ICONS.marquee, 'rect'),
@@ -600,6 +620,7 @@ export const TOOLS = [
   cropTool, eyeTool,
   makePaintTool('spot', 'Точечная восстанавливающая кисть', 'J', ICONS.spot, 'spot'),
   makePaintTool('heal', 'Восстанавливающая кисть', 'J', ICONS.heal, 'heal'),
+  watermarkTool,
   patchTool,
   makePaintTool('brush', 'Кисть', 'B', ICONS.brush, 'brush'),
   makePaintTool('pencil', 'Карандаш', 'B', ICONS.pencil, 'pencil'),
@@ -616,5 +637,5 @@ export const TOOLS = [
   penTool, textTool, shapeTool, handTool, zoomTool,
 ];
 // toolbar groups (like Photoshop flyouts)
-export const GROUPS = [['move'], ['marquee', 'ellipse'], ['lasso', 'poly', 'magnet'], ['object', 'quick', 'wand'], ['crop'], ['eyedrop'], ['spot', 'heal', 'patch'], ['brush', 'pencil'], ['clone'], ['eraser'], ['gradient', 'bucket'], ['blur', 'sharpen', 'smudge'], ['dodge', 'burn', 'sponge', 'liquify'], ['pen'], ['text'], ['shape'], ['hand'], ['zoom']];
+export const GROUPS = [['move'], ['marquee', 'ellipse'], ['lasso', 'poly', 'magnet'], ['object', 'quick', 'wand'], ['crop'], ['eyedrop'], ['spot', 'heal', 'patch', 'watermark'], ['brush', 'pencil'], ['clone'], ['eraser'], ['gradient', 'bucket'], ['blur', 'sharpen', 'smudge'], ['dodge', 'burn', 'sponge', 'liquify'], ['pen'], ['text'], ['shape'], ['hand'], ['zoom']];
 export { pathToCanvasPath, shapePath };

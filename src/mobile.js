@@ -298,6 +298,7 @@ function pHeal(p) {
   const pick = id => { A.setTool(id); renderPanel(); };
   p.appendChild(btnRow([
     ['Удалить', IC.heal, () => pick('spot'), tool === 'spot'],
+    ['Водяной знак', I('<rect x="3" y="6" width="18" height="12" rx="2" stroke-dasharray="3 2"/><path d="M8 10l2 4 2-3 2 3 2-4"/>'), () => pick('watermark'), tool === 'watermark'],
     ['Размыть', IC.fx, () => pick('blur'), tool === 'blur'],
     ['Осветлить', I('<circle cx="12" cy="12" r="5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>'), () => pick('dodge'), tool === 'dodge'],
     ['Затемнить', I('<path d="M20 14A8 8 0 1110 4a7 7 0 0010 10z"/>'), () => pick('burn'), tool === 'burn'],
@@ -307,6 +308,12 @@ function pHeal(p) {
     ['Улучшить ×2', IC.magic, () => oneShot('Улучшение ×2', async () => A.toast(await AX.enhanceQuality({ level: 2 }), 3000))],
     ['Улучшить ×4', IC.magic, () => oneShot('Улучшение ×4', async () => A.toast(await AX.enhanceQuality({ level: 4 }), 3000))],
   ]));
+  if (tool === 'watermark') {
+    const row = h('<div class="mchips"></div>');
+    for (const [v, n] of [[true, 'Только буквы/логотип'], [false, 'Вся рамка']]) { const b = h(`<button class="${(A.opts.wmPrecise !== false) === v ? 'on' : ''}">${n}</button>`); b.onclick = () => { A.opts.wmPrecise = v; A.saveOpts(); renderPanel(); }; row.appendChild(b); }
+    p.appendChild(row);
+    p.appendChild(h('<div class="mhint">Обведите пальцем рамку вокруг водяного знака, надписи или логотипа — PS9 найдёт его и заполнит окружением. Остался след — обведите ещё раз. Двумя пальцами — масштаб.</div>'));
+  }
   if (['spot', 'blur', 'dodge', 'burn'].includes(tool)) {
     p.appendChild(slider('Размер кисти', 4, 400, A.opts.size, v => { A.opts.size = v; A.saveOpts(); }));
     p.appendChild(h(`<div class="mhint">${tool === 'spot' ? 'Проведите пальцем по лишнему — пятну, прыщу, проводу, — и оно исчезнет.' : 'Проводите пальцем по нужным местам.'} Двумя пальцами — масштаб и сдвиг.</div>`));

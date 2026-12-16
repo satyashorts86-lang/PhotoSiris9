@@ -7,7 +7,7 @@ import { FX, fxDefaults, gblur } from './fx.js';
 import { renderText, renderShape, textBox, fontCss, pathToCanvasPath, shapePath } from './render.js';
 import { exportImage, download, saveProject, fileToCanvas, kvGet, kvSet, maskToAlpha } from './io.js';
 import { showReport, action as logAction } from './report.js';
-import { contentAwareFill, subjectMask, upscale, UPSCALE_MAX_PX, enhanceQuality, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken, imgSource } from './ai.js';
+import { contentAwareFill, subjectMask, upscale, UPSCALE_MAX_PX, enhanceQuality, removeWatermark, restorePhoto, skinSmooth, autoEnhance, hfTextToImage, generativeFill, hfToken, imgSource } from './ai.js';
 
 let A; const $ = s => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -95,7 +95,7 @@ const OPT = {
   strength: () => num('Интенсивность', 'strength', 1, 100, 1, true), tol: () => num('Допуск', 'tol', 0, 255, 1), feather: () => num('Растушёвка', 'feather', 0, 250, 1), magWidth: () => num('Ширина', 'magWidth', 2, 40, 1),
   sampleSize: () => sel('Образец', 'sampleSize', [[1, 'Точка'], [3, '3×3'], [5, '5×5'], [11, '11×11']], true),
   blend: () => sel('Режим', 'blend', BLEND_KEYS.map(k => [k, BLEND_RU[k]])),
-  pressure: () => chk('Нажим пера', 'pressure'), contig: () => chk('Смежные', 'contig'), aa: () => chk('Сглаживание', 'aa'), sampleAll: () => chk('Все слои', 'sampleAll'), aligned: () => chk('Выравн.', 'aligned'), autoSel: () => chk('Автовыбор слоя', 'autoSel'), reverse: () => chk('Инверсия', 'reverse'), showTf: () => btn('Трансформировать (Ctrl+T)', () => cmd('transform')),
+  pressure: () => chk('Нажим пера', 'pressure'), wmPrecise: () => chk('Только буквы/логотип (точно)', 'wmPrecise'), contig: () => chk('Смежные', 'contig'), aa: () => chk('Сглаживание', 'aa'), sampleAll: () => chk('Все слои', 'sampleAll'), aligned: () => chk('Выравн.', 'aligned'), autoSel: () => chk('Автовыбор слоя', 'autoSel'), reverse: () => chk('Инверсия', 'reverse'), showTf: () => btn('Трансформировать (Ctrl+T)', () => cmd('transform')),
   bold: () => chk('Ж', 'bold'), italic: () => chk('К', 'italic'),
   sample: () => sel('Образец', 'sample', [['layer', 'Текущий слой'], ['all', 'Все слои']]),
   range: () => sel('Диапазон', 'range', [['shadows', 'Тени'], ['midtones', 'Средние тона'], ['highlights', 'Света']]),
@@ -949,6 +949,11 @@ export function cmd(c) {
     case 'lastFilter': { const lf = JSON.parse(localStorage.getItem('ps9_last_fx') || 'null'); if (!lf) return A.toast('Фильтры ещё не применялись'); const T = targetLayer(); if (!T) return; const b = before(), o = cloneCanvas(T.get()); let r; if (lf.REG === 'fx') r = FX[lf.kind].fn(o, lf.p, d); else { r = cloneCanvas(o); const x = ctx2d(r), im = x.getImageData(0, 0, d.w, d.h); runAdjust(lf.kind, im, lf.p); x.putImageData(im, 0, 0); } T.set(withSel(o, r)); return A.commit('Повторить фильтр', b); }
     case 'liquify': A.setTool('liquify'); return A.toast('Пластика: ведите кистью, чтобы деформировать изображение');
     case 'aiRemove': { if (!d.sel) return A.toast('Выделите объект (лассо или кистью быстрого выделения) и нажмите снова'); const T = targetLayer(); if (!T) return; const b = before(); return aiRun('Удаление объекта', async () => { const m = mkCanvas(d.w, d.h), mx = ctx2d(m); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; mx.drawImage(d.sel, Math.cos(a) * 3, Math.sin(a) * 3); } await contentAwareFill(T.get(), m, f => A.busy('Удаление объекта… ' + Math.round(f * 100) + '%')); T.L.touch(); d.sel = null; selChanged(d); A.commit('Удаление объекта', b); }); }
+    case 'aiWatermark': {
+      if (!d.sel) { A.setTool('watermark'); return A.toast('Обведите водяной знак рамкой — он исчезнет. Можно обводить несколько раз', 4500); }
+      const T = targetLayer(); if (!T) return; const bb = selBounds(d); if (!bb) return; const b = before();
+      return aiRun('Убрать водяной знак', async () => { const msg = await removeWatermark(T.get(), [bb], A.opts.wmPrecise !== false, f => A.busy('Убираю водяной знак… ' + Math.round(f * 100) + '%')); T.L.touch(); d.sel = null; selChanged(d); A.commit('Убрать водяной знак', b); A.toast(msg, 3000); });
+    }
     case 'aiFill': return genDialog('fill'); case 'aiClothes': return genDialog('clothes'); case 'aiFace': return genDialog('face'); case 'aiGenerate': return genDialog('gen');
     case 'aiRemoveBg': return removeBg(null); case 'aiReplaceBg': return replaceBgDialog();
     case 'aiEnhance': return pixelOp('Улучшение фото', o => autoEnhance(o));
@@ -1029,7 +1034,7 @@ const MENUS = [
     ['Модификация', [['Граница…', () => cmd('border')], ['Сгладить…', () => cmd('smoothSel')], ['Расширить…', () => cmd('expand')], ['Сжать…', () => cmd('contract')], ['Растушевать…', () => cmd('feather'), 'Shift+F6']]], ['Смежные пиксели', () => cmd('grow')], ['Подобные оттенки', () => cmd('similar')], '-', ['Быстрая маска', () => cmd('quickMask'), 'Q'], ['Сохранить выделение', () => cmd('saveSel')], ['Загрузить выделение', () => cmd('loadSel')]]],
   ['Фильтр', () => { const g = {}; for (const k in FX) (g[FX[k].g] = g[FX[k].g] || []).push([FX[k].ru + '…', () => cmd('fx:' + k)]);
     return [['Последний фильтр', () => cmd('lastFilter'), 'Ctrl+Alt+F'], '-', ['Фильтр Camera Raw…', () => cmd('adj:cameraRaw'), 'Ctrl+Shift+A'], ['Пластика…', () => cmd('liquify'), 'Ctrl+Shift+X'], '-', ...Object.entries(g).map(([n, it]) => [n, it])]; }],
-  ['ИИ', [['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Улучшить качество ×2', () => cmd('aiQuality2')], ['Улучшить качество ×4', () => cmd('aiQuality4')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Помощник ИИ…', () => A.openAssistant && A.openAssistant()], ['Настройки ИИ…', () => cmd('aiSettings')]]],
+  ['ИИ', [['Убрать водяной знак', () => cmd('aiWatermark')], ['Удалить объект (по выделению)', () => cmd('aiRemove')], ['Генеративная заливка…', () => cmd('aiFill')], ['Удалить фон', () => cmd('aiRemoveBg')], ['Заменить фон…', () => cmd('aiReplaceBg')], ['Выделить человека / предмет', () => cmd('selectSubject')], '-', ['Улучшить фото (авто)', () => cmd('aiEnhance')], ['Улучшить качество ×2', () => cmd('aiQuality2')], ['Улучшить качество ×4', () => cmd('aiQuality4')], ['Увеличить разрешение (до 4K/8K)…', () => cmd('aiUpscale')], ['Восстановить старое фото…', () => cmd('aiRestore')], ['Ретушь кожи…', () => cmd('aiSkin')], '-', ['Замена одежды…', () => cmd('aiClothes')], ['Изменить выражение лица…', () => cmd('aiFace')], ['Расширить изображение…', () => cmd('aiExpand')], ['Создать изображение по тексту…', () => cmd('aiGenerate')], '-', ['Помощник ИИ…', () => A.openAssistant && A.openAssistant()], ['Настройки ИИ…', () => cmd('aiSettings')]]],
   ['Просмотр', [['Увеличить', () => cmd('zoomIn'), 'Ctrl++'], ['Уменьшить', () => cmd('zoomOut'), 'Ctrl+−'], ['Показать во весь экран', () => cmd('zoomFit'), 'Ctrl+0'], ['100%', () => cmd('zoom100'), 'Ctrl+1'], '-', ['Линейки', () => cmd('rulers'), 'Ctrl+R', () => A.view.rulers], ['Сетка', () => cmd('grid'), "Ctrl+'", () => A.view.grid], ['Шаг сетки…', () => cmd('gridSize')], ['Направляющие', () => cmd('guides'), 'Ctrl+;', () => A.view.guides], ['Новая направляющая…', () => cmd('newGuide')], ['Удалить направляющие', () => cmd('clearGuides')], ['Привязка', () => cmd('snap'), 'Shift+Ctrl+;', () => A.view.snap], ['Края выделения', () => cmd('edges'), 'Ctrl+H', () => A.view.edges], '-', ['Цветопроба CMYK', () => cmd('proof'), 'Ctrl+Y', () => A.view.proof], ['Полноэкранный режим', () => cmd('fullscreen'), 'F11']]],
   ['Окно', () => [...PANEL_DEFS.map(([id, n]) => [n, () => { const s = layoutState(); s.hidden[id] = !s.hidden[id]; s.collapsed[id] = false; saveLayout(s); buildDock(); refreshPanels(); }, null, () => !layoutState().hidden[id]]), '-', ['Мобильный интерфейс', () => A.setMobileUI && A.setMobileUI(true)], ['Сбросить рабочую среду', () => cmd('resetLayout')], ['Шрифт интерфейса…', () => cmd('uiFont')], ['Добавить шрифт для текста…', () => cmd('loadFont')], ['Тёмная / светлая тема', () => cmd('theme')]]],
   ['Справка', [['Отчёт об ошибках…', () => showReport(download)], '-', ['Горячие клавиши', () => cmd('shortcuts')], ['О программе PhotoSiris9', () => cmd('about')]]],
@@ -1087,7 +1092,7 @@ export function shortcut(e) {
 // Every function returns a short Russian result string or throws Error with a reason the model can read.
 const AX_CMDS = {
   undo: 'Отменить последнее действие', redo: 'Повторить', autoTone: 'Автотон', autoContrast: 'Автоконтраст', autoColor: 'Автоцвет',
-  aiEnhance: 'Улучшить фото (авто, ИИ на устройстве)', aiQuality2: 'Улучшить качество ×2 (размер не меняется)', aiQuality4: 'Улучшить качество ×4 (сильнее, размер не меняется)', flipH: 'Отразить холст по горизонтали', flipV: 'Отразить холст по вертикали',
+  aiEnhance: 'Улучшить фото (авто, ИИ на устройстве)', aiWatermark: 'Убрать водяной знак (обведите рамкой)', aiQuality2: 'Улучшить качество ×2 (размер не меняется)', aiQuality4: 'Улучшить качество ×4 (сильнее, размер не меняется)', flipH: 'Отразить холст по горизонтали', flipV: 'Отразить холст по вертикали',
   rot90: 'Повернуть холст на 90° по часовой', rot270: 'Повернуть холст на 90° против часовой', rot180: 'Повернуть холст на 180°',
   cropSel: 'Кадрировать по выделению', trim: 'Обрезать прозрачные края', newLayer: 'Новый пустой слой', dupLayer: 'Дублировать активный слой',
   delLayer: 'Удалить активный слой', mergeDown: 'Объединить с нижним', mergeVisible: 'Объединить видимые', flatten: 'Свести изображение',
@@ -1215,6 +1220,13 @@ export const AX = {
     for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; mx.drawImage(d.sel, Math.cos(a) * 3, Math.sin(a) * 3); }
     A.busy('Удаление объекта…'); try { await contentAwareFill(T.get(), m, f => A.busy('Удаление объекта… ' + Math.round(f * 100) + '%')); } finally { A.busy(null); }
     T.L.touch(); d.sel = null; selChanged(d); A.commit('Помощник: удаление объекта', before); return 'Объект удалён, область заполнена окружением';
+  },
+  async removeWatermark({ x, y, w, h, precise }) {
+    const d = axDoc(), T = axTarget(), before = A.snapshot();
+    const r = w ? { x: x / 100 * d.w, y: y / 100 * d.h, w: w / 100 * d.w, h: h / 100 * d.h } : d.sel ? selBounds(d) : null;
+    if (!r) throw new Error('Укажите рамку водяного знака x, y, w, h в % холста (посмотрите через look)');
+    A.busy('Убираю водяной знак…'); let msg; try { msg = await removeWatermark(T.get(), [r], precise !== false, f => A.busy('Убираю водяной знак… ' + Math.round(f * 100) + '%')); } finally { A.busy(null); }
+    T.L.touch(); if (d.sel) { d.sel = null; selChanged(d); } A.commit('Помощник: водяной знак', before); return msg;
   },
   async generateImage({ prompt, fit }) {
     if (!prompt) throw new Error('Нужно описание (prompt)');

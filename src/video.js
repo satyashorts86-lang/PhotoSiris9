@@ -182,7 +182,7 @@ function maskEffect(x, mode, X, Y, w, h, color) {
   x.restore();
 }
 function applyMasks(x, c, st, pl) {
-  for (const mk of c.masks || []) { const r = rectAt(mk, st); if (r) maskEffect(x, mk.mode, pl.dx + r.x * pl.dw, pl.dy + r.y * pl.dh, r.w * pl.dw, r.h * pl.dh, mk.color); }
+  for (const mk of c.masks || []) { const r = rectAt(mk, st); if (!r) continue; const X = pl.dx + r.x * pl.dw, Y = pl.dy + r.y * pl.dh, W = r.w * pl.dw, H = r.h * pl.dh; if (mk.mode === 'wm') { const pm = pmCanvas(mk); if (pm) wmEffect(x, X, Y, W, H, pm); } else maskEffect(x, mk.mode, X, Y, W, H, mk.color); }
 }
 function drawClip(x, c, time, W, H, scale) {
   const m = media.get(c.media), f = c.filter || {};
@@ -286,6 +286,98 @@ async function trackObject(c, st, rect, onProgress) {
   // light smoothing against jitter
   const sm = keys.map((k, i) => { const a = keys[Math.max(0, i - 1)], b = keys[Math.min(keys.length - 1, i + 1)]; return { ...k, x: (a.x + k.x * 2 + b.x) / 4, y: (a.y + k.y * 2 + b.y) / 4 }; });
   return sm.map(k => ({ t: +k.t.toFixed(3), x: +k.x.toFixed(4), y: +k.y.toFixed(4), w: +k.w.toFixed(4), h: +k.h.toFixed(4) }));
+}
+
+// ---------------- static watermarks (logo / text burned into every frame) ----------------
+// A watermark does not move while the picture under it does: its edges survive in the average of many frames,
+// the edges of the real picture average away. That gives a per-pixel mask of the watermark strokes.
+const pmCache = new Map();
+function pmCanvas(mk) {
+  const c = pmCache.get(mk.id); if (c) return c.ready ? c : null;
+  const ph = { ready: false }; pmCache.set(mk.id, ph);
+  const img = new Image(); img.onload = () => { const cv = mkCanvas(img.width, img.height); ctx2d(cv).drawImage(img, 0, 0); cv.ready = true; pmCache.set(mk.id, cv); if (!playing && ws) showAt(t); }; img.src = mk.pm;
+  return null;
+}
+function wmEffect(x, X, Y, w, h, pm) {
+  const cw = x.canvas.width, ch = x.canvas.height; if (w < 2 || h < 2) return;
+  const m = Math.max(w, h) * .2 + 8, bx = Math.max(0, Math.floor(X - m)), by = Math.max(0, Math.floor(Y - m)), bw = Math.min(cw, Math.ceil(X + w + m)) - bx, bh = Math.min(ch, Math.ceil(Y + h + m)) - by;
+  if (bw < 3 || bh < 3) return;
+  const S = Math.min(1, 360 / Math.max(bw, bh)), a = mkCanvas(Math.max(2, Math.round(bw * S)), Math.max(2, Math.round(bh * S))), ax = ctx2d(a);
+  ax.drawImage(x.canvas, bx, by, bw, bh, 0, 0, a.width, a.height);
+  ax.globalCompositeOperation = 'destination-out'; ax.drawImage(pm, (X - bx) * S, (Y - by) * S, w * S, h * S); ax.globalCompositeOperation = 'source-over';
+  const lv = [a]; while (lv[lv.length - 1].width > 2 || lv[lv.length - 1].height > 2) { const p = lv[lv.length - 1], q = mkCanvas(Math.max(1, p.width >> 1), Math.max(1, p.height >> 1)); ctx2d(q).drawImage(p, 0, 0, q.width, q.height); lv.push(q); }
+  { const top = lv[lv.length - 1], tx = top.getContext('2d', { willReadFrequently: true }), id = tx.getImageData(0, 0, top.width, top.height), d = id.data; let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] === 0 && n) { d[i] = r / n; d[i + 1] = g / n; d[i + 2] = b / n; } d[i + 3] = 255; } tx.putImageData(id, 0, 0); }
+  for (let i = lv.length - 2; i >= 0; i--) { const L = ctx2d(lv[i]); L.globalCompositeOperation = 'destination-over'; L.drawImage(lv[i + 1], 0, 0, lv[i].width, lv[i].height); L.globalCompositeOperation = 'source-over'; }
+  // put back only where the watermark was (soft edge), the rest of the frame stays untouched
+  const o = mkCanvas(a.width, a.height), ox = ctx2d(o); ox.drawImage(a, 0, 0);
+  ox.globalCompositeOperation = 'destination-in'; ox.filter = `blur(${Math.max(.6, 1.2 * S)}px)`; ox.drawImage(pm, (X - bx) * S, (Y - by) * S, w * S, h * S); ox.filter = 'none';
+  x.drawImage(o, 0, 0, o.width, o.height, bx, by, bw, bh);
+}
+// sample frames of the clip; returns [{x,y,w,h (0..1 of source), pm (dataURL mask of that box)}]
+async function detectWatermark(c, onlyRect, onProgress) {
+  const m = media.get(c.media); if (!m || m.kind !== 'video') throw new Error('Автопоиск водяного знака работает на видео. На фото обведите его рамкой');
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.src = m.url;
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('Не удалось прочитать видео')); });
+  const FW = 360, FH = Math.max(8, Math.round(m.h * FW / m.w)), n = FW * FH, cv = mkCanvas(FW, FH), cx = cv.getContext('2d', { willReadFrequently: true });
+  const lo = c.in, hi = Math.min(m.dur || 1e9, c.in + c.dur * (c.speed || 1)), N = clamp(Math.round((hi - lo) * 2), 8, 24);
+  const sum = new Float32Array(n), sum2 = new Float32Array(n), sumE = new Float32Array(n), g = new Float32Array(n);
+  const edges = (L, out) => { for (let y = 1; y < FH - 1; y++) for (let x = 1; x < FW - 1; x++) { const k = y * FW + x; const gx = L[k + 1 - FW] + 2 * L[k + 1] + L[k + 1 + FW] - L[k - 1 - FW] - 2 * L[k - 1] - L[k - 1 + FW], gy = L[k - 1 + FW] + 2 * L[k + FW] + L[k + 1 + FW] - L[k - 1 - FW] - 2 * L[k - FW] - L[k + 1 - FW]; out[k] = Math.hypot(gx, gy); } return out; };
+  const E = new Float32Array(n);
+  try {
+    for (let i = 0; i < N; i++) {
+      await seekEl(v, clamp(lo + (hi - lo) * (i + .5) / N, lo, hi - .02)); cx.drawImage(v, 0, 0, FW, FH);
+      const d = cx.getImageData(0, 0, FW, FH).data; for (let j = 0, q = 0; j < n; j++, q += 4) { g[j] = d[q] * .3 + d[q + 1] * .59 + d[q + 2] * .11; sum[j] += g[j]; sum2[j] += g[j] * g[j]; }
+      edges(g, E); for (let j = 0; j < n; j++) sumE[j] += E[j];
+      onProgress && onProgress((i + 1) / N); await new Promise(r => setTimeout(r, 0));
+    }
+  } finally { v.removeAttribute('src'); v.load(); }
+  const mean = new Float32Array(n); for (let j = 0; j < n; j++) mean[j] = sum[j] / N;
+  const Em = edges(mean, new Float32Array(n));
+  // a pixel belongs to a watermark edge when its edge is just as strong in the average frame as in single frames
+  const cand = new Uint8Array(n); let total = 0;
+  const R0 = onlyRect ? { x0: Math.floor(onlyRect.x * FW), y0: Math.floor(onlyRect.y * FH), x1: Math.ceil((onlyRect.x + onlyRect.w) * FW), y1: Math.ceil((onlyRect.y + onlyRect.h) * FH) } : null;
+  const minE = onlyRect ? 24 : 48;
+  for (let y = 2; y < FH - 2; y++) for (let x = 2; x < FW - 2; x++) {
+    if (R0 && (x < R0.x0 || x >= R0.x1 || y < R0.y0 || y >= R0.y1)) continue;
+    const k = y * FW + x, ea = sumE[k] / N; if (Em[k] > minE && Em[k] > ea * .72) { cand[k] = 1; total++; }
+  }
+  // grow strokes so letters are covered (outline, shadow, inner part of thick letters)
+  const grow = (src, R) => { const o = new Uint8Array(n); for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) if (src[y * FW + x]) for (let dy = -R; dy <= R; dy++) { const yy = y + dy; if (yy < 0 || yy >= FH) continue; for (let dx = -R; dx <= R; dx++) { const xx = x + dx; if (xx >= 0 && xx < FW) o[yy * FW + xx] = 1; } } return o; };
+  const fine = grow(cand, 2), group = grow(cand, 7);
+  // connected groups -> boxes
+  const lab = new Int32Array(n), boxes = []; let id = 0;
+  for (let k0 = 0; k0 < n; k0++) {
+    if (!group[k0] || lab[k0]) continue; id++; const st = [k0]; lab[k0] = id; let x0 = FW, y0 = FH, x1 = 0, y1 = 0, cnt = 0, strokes = 0;
+    while (st.length) { const k = st.pop(), x = k % FW, y = (k / FW) | 0; cnt++; if (cand[k]) strokes++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const nk of [k - 1, k + 1, k - FW, k + FW]) if (nk >= 0 && nk < n && group[nk] && !lab[nk] && Math.abs((nk % FW) - x) <= 1) { lab[nk] = id; st.push(nk); } }
+    boxes.push({ x0, y0, x1, y1, cnt, strokes });
+  }
+  const frameArea = n;
+  let keep = boxes.filter(b => b.strokes >= (onlyRect ? 4 : 18) && (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) < frameArea * (onlyRect ? 1 : .2));
+  if (!onlyRect && keep.reduce((a, b) => a + (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1), 0) > frameArea * .3)
+    throw new Error('Картинка в видео почти не двигается — водяной знак не отличить от фона. Обведите его рамкой вручную');
+  if (onlyRect && !keep.length) return [{ x: onlyRect.x, y: onlyRect.y, w: onlyRect.w, h: onlyRect.h, pm: null }];
+  return keep.map(b => {
+    const x0 = Math.max(0, b.x0 - 2), y0 = Math.max(0, b.y0 - 2), w = Math.min(FW, b.x1 + 3) - x0, h = Math.min(FH, b.y1 + 3) - y0;
+    const mc = mkCanvas(w, h), mx = ctx2d(mc), idt = mx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (fine[(y0 + y) * FW + x0 + x] && lab[(y0 + y) * FW + x0 + x] === boxes.indexOf(b) + 1 || fine[(y0 + y) * FW + x0 + x] && R0) idt.data[(y * w + x) * 4 + 3] = 255;
+    mx.putImageData(idt, 0, 0);
+    return { x: x0 / FW, y: y0 / FH, w: w / FW, h: h / FH, pm: mc.toDataURL('image/png') };
+  });
+}
+export async function removeWatermark(clipId, outRect) {
+  const c = clip(clipId); if (!c || c.kind !== 'video') throw new Error('Выберите видеоклип');
+  A.busy('Ищу водяной знак… 0%');
+  try {
+    const rect = outRect ? (() => { const px = outRect.w * .08 + 4, py = outRect.h * .08 + 4; return outToSrc(c, { x: outRect.x - px, y: outRect.y - py, w: outRect.w + px * 2, h: outRect.h + py * 2 }); })() : null;
+    const found = await detectWatermark(c, rect, f => A.busy('Ищу водяной знак… ' + Math.round(f * 100) + '%'));
+    if (!found.length) throw new Error('Водяной знак не найден. Обведите его рамкой — PS9 сотрёт точно по буквам');
+    const before = snap(); c.masks = c.masks || [];
+    for (const f of found) c.masks.push(f.pm ? { id: uid(), mode: 'wm', pm: f.pm, keys: [{ t: 0, x: f.x, y: f.y, w: f.w, h: f.h }] } : { id: uid(), mode: 'erase', keys: [{ t: 0, x: f.x, y: f.y, w: f.w, h: f.h }] });
+    commit(before); return found.length;
+  } finally { A.busy(null); }
 }
 // output-frame rect (pixels of P.w×P.h) -> source-normalized rect for clip c
 function outToSrc(c, r) {
@@ -588,7 +680,7 @@ function renderTools() {
     ...(c.kind !== 'audio' ? [['fx', 'Фильтры', ICON.fx, () => setPanel('fx')]] : []),
     ...(c.kind === 'text' ? [['text', 'Текст', ICON.text, () => setPanel('text')]] : []),
     ...(c.kind === 'video' || c.kind === 'image' ? [['fit', c.fit === 'contain' ? 'Вписать' : 'Заполнить', ICON.fit, () => run(() => { const b = snap(); c.fit = c.fit === 'contain' ? 'cover' : 'contain'; commit(b); })]] : []),
-    ...(c.kind === 'video' || c.kind === 'image' ? [['obj', 'Скрыть объект', ICON.obj, () => setPanel('obj')]] : []),
+    ...(c.kind === 'video' || c.kind === 'image' ? [['obj', 'Убрать / скрыть', ICON.obj, () => setPanel('obj')]] : []),
     ['fade', 'Затухание', ICON.fade, () => setPanel('fade')],
     ['dup', 'Копия', ICON.dup, () => run(() => { const b = snap(), n2 = JSON.parse(JSON.stringify(c)); n2.id = uid(); n2.start = c.start + c.dur; if (c.lane === 'v1') for (const o of P.clips) if (o.lane === 'v1' && o.start >= c.start + c.dur - 1e-3) o.start += c.dur; P.clips.push(n2); sel = n2.id; commit(b); })],
     ['del', 'Удалить', ICON.del, () => run(() => del(c.id))],
@@ -642,17 +734,20 @@ function renderPanel() {
     p.appendChild(row); setTimeout(() => inp.focus(), 30);
   }
   else if (panel === 'obj' && c) {
-    const modes = [['erase', 'Стереть'], ['blur', 'Размыть'], ['pixel', 'Пиксели'], ['color', 'Закрасить']];
+    const auto = h('<div class="mtext"><button class="mok">✨ Убрать водяной знак автоматически</button></div>');
+    auto.querySelector('.mok').onclick = async () => { try { stop(); const n = await removeWatermark(c.id, null); A.toast('Готово: убрано водяных знаков — ' + n + '. Проверьте разные моменты видео', 4000); await showAt(t); } catch (e) { A.toast(e.message, 6000); } renderPanel(); };
+    if (c.kind === 'video') p.appendChild(auto);
+    const modes = (c.kind === 'video' ? [['wm', 'Водяной знак']] : []).concat([['erase', 'Стереть'], ['blur', 'Размыть'], ['pixel', 'Пиксели'], ['color', 'Закрасить']]);
     const row = h('<div class="mchips"></div>');
     for (const [k, n] of modes) { const b = h(`<button class="${objMode === k ? 'on' : ''}">${n}</button>`); b.onclick = () => { objMode = k; renderPanel(); }; row.appendChild(b); }
     p.appendChild(row);
-    p.appendChild(h(`<div class="mhint">${objRect ? 'Рамка готова. Нажмите «Отследить» — PS9 найдёт объект во всех кадрах клипа.' : 'Обведите пальцем на кадре то, что нужно скрыть (надпись, логотип, лицо). Объект может двигаться — PS9 будет следить за ним.'}</div>`));
-    const go = h(`<div class="mtext"><button class="mok" ${objRect ? '' : 'disabled'}>Отследить и ${objMode === 'erase' ? 'стереть' : objMode === 'blur' ? 'размыть' : objMode === 'pixel' ? 'пикселизировать' : 'закрасить'}</button></div>`);
-    go.querySelector('.mok').onclick = async () => { const r = objRect; objRect = null; paintSel(); try { stop(); const n = await hideObject(c.id, r, objMode); A.toast('Готово: объект отслежен в ' + n + ' точках'); await showAt(t); } catch (e) { A.toast(e.message, 5000); } renderPanel(); };
+    p.appendChild(h(`<div class="mhint">${objMode === 'wm' ? (objRect ? 'Рамка готова. PS9 найдёт буквы/логотип внутри неё и сотрёт их во всём клипе.' : 'Обведите пальцем водяной знак (неподвижную надпись или логотип). Или нажмите автоматический поиск выше.') : objRect ? 'Рамка готова. Нажмите «Отследить» — PS9 найдёт объект во всех кадрах клипа.' : 'Обведите пальцем на кадре то, что нужно скрыть (надпись, логотип, лицо). Объект может двигаться — PS9 будет следить за ним.'}</div>`));
+    const go = h(`<div class="mtext"><button class="mok" ${objRect ? '' : 'disabled'}>${objMode === 'wm' ? 'Убрать водяной знак' : 'Отследить и ' + (objMode === 'erase' ? 'стереть' : objMode === 'blur' ? 'размыть' : objMode === 'pixel' ? 'пикселизировать' : 'закрасить')}</button></div>`);
+    go.querySelector('.mok').onclick = async () => { const r = objRect; objRect = null; paintSel(); try { stop(); if (objMode === 'wm') { await removeWatermark(c.id, r); A.toast('Водяной знак убран во всём клипе', 3500); await showAt(t); renderPanel(); return; } const n = await hideObject(c.id, r, objMode); A.toast('Готово: объект отслежен в ' + n + ' точках'); await showAt(t); } catch (e) { A.toast(e.message, 5000); } renderPanel(); };
     p.appendChild(go);
     if ((c.masks || []).length) {
       const list = h('<div class="mchips"></div>');
-      c.masks.forEach((mk, i) => { const b = h(`<button>✕ Объект ${i + 1} (${({ erase: 'стёрт', blur: 'размыт', pixel: 'пиксели', color: 'закрашен' })[mk.mode]})</button>`); b.onclick = () => run(() => { const bb = snap(); c.masks.splice(i, 1); commit(bb); }); list.appendChild(b); });
+      c.masks.forEach((mk, i) => { const b = h(`<button>✕ Объект ${i + 1} (${({ erase: 'стёрт', blur: 'размыт', pixel: 'пиксели', color: 'закрашен', wm: 'водяной знак' })[mk.mode]})</button>`); b.onclick = () => run(() => { const bb = snap(); c.masks.splice(i, 1); commit(bb); }); list.appendChild(b); });
       p.appendChild(list);
     }
   }
@@ -705,6 +800,7 @@ const agent = {
         let c = id ? clip(id) : null; if (!c) c = active(t, ['v2', 'v1']).find(x => x.kind === 'video' || x.kind === 'image'); if (!c) throw new Error('Под курсором нет видео — укажите clip_id или поставьте курсор на кадр с объектом');
         const r = { x: (+a.x || 0) / 100 * P.w, y: (+a.y || 0) / 100 * P.h, w: (+a.w || 10) / 100 * P.w, h: (+a.h || 10) / 100 * P.h };
         const n = await hideObject(c.id, r, ['erase', 'blur', 'pixel', 'color'].includes(a.mode) ? a.mode : 'erase', a.color); msg = `Объект отслежен в ${n} точках и скрыт (${a.mode || 'erase'})`; break; }
+      case 'remove_watermark': { let c = id ? clip(id) : null; if (!c) c = active(t, ['v2', 'v1']).find(x => x.kind === 'video'); if (!c) throw new Error('Под курсором нет видео'); const r = a.w ? { x: a.x / 100 * P.w, y: a.y / 100 * P.h, w: a.w / 100 * P.w, h: a.h / 100 * P.h } : null; const n = await removeWatermark(c.id, r); msg = 'Убрано водяных знаков: ' + n; break; }
       case 'remove_masks': { const c = clip(id); if (!c) throw new Error('Нет клипа ' + id); const b = snap(); c.masks = []; commit(b); msg = 'Все скрытия объектов с клипа сняты'; break; }
       case 'text': { const c = clip(id); if (!c || c.kind !== 'text') throw new Error('Это не текстовый клип'); const b = snap(); if (a.text != null) { c.text.str = String(a.text); c.name = c.text.str.slice(0, 24); } if (a.color) c.text.color = a.color; if (a.size) c.text.size = +a.size; if (a.y != null) c.text.y = clamp(+a.y, 0, 100); commit(b); msg = 'Текст изменён'; break; }
       default: throw new Error('Неизвестное действие: ' + a.action);

@@ -20,7 +20,7 @@ export const A = {
   opts: Object.assign({
     size: 40, hard: 80, opacity: 100, flow: 100, blend: 'normal', pressure: true, strength: 50, range: 'midtones', spongeMode: 'desat',
     selMode: 'new', feather: 0, ratio: 'free', tol: 32, contig: true, aa: true, sampleAll: false, sampleSize: 1, magWidth: 10,
-    aligned: true, sample: 'layer', autoSel: false, gradType: 'linear', gradColors: 'fgbg', reverse: false,
+    aligned: true, wmPrecise: true, sample: 'layer', autoSel: false, gradType: 'linear', gradColors: 'fgbg', reverse: false,
     font: 'Inter', fontSize: 72, bold: false, italic: false, align: 'left',
     shapeKind: 'rect', shapeFill: 'fg', shapeStroke: '', shapeSW: 0, shapeR: 24, sides: 5,
   }, JSON.parse(localStorage.getItem('ps9_opts') || '{}')),
